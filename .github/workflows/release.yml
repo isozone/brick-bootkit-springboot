@@ -1,0 +1,102 @@
+name: Release to Maven Central
+
+# 用 GitHub 流水线自动完成“发布到 Maven 中央仓库”的动作。
+# 触发方式二选一：
+#   1) 打 tag 推送：git tag v4.0.14 && git push origin v4.0.14  -> 发布 4.0.14
+#   2) 手动运行 (Actions -> Release to Maven Central -> Run workflow)，填 version（如 4.0.14）
+# 与本机 publish.sh 的区别：CI 不在源码里回滚 SNAPSHOT、也不维护 .publish-version，
+# 而是以“本次发布的版本号”为准现场 versions:set 后 deploy，幂等且可复现。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（如 4.0.14）。tag 触发时可留空，由 tag 推导。'
+        required: false
+        default: ''
+
+# 只读代码权限；发布凭据全部走 Secrets，不写入仓库。
+permissions:
+  contents: read
+
+# 同一时刻只允许一次发布，避免并发重复上传 bundle。
+concurrency:
+  group: maven-central-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish ${{ github.event.inputs.version || github.ref_name }} to Maven Central
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION}" ]; then
+            V="${INPUT_VERSION}"
+          elif [ "${EVENT_NAME}" = "push" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            echo "::error::手动运行时必须填写 version（tag 触发可留空）"
+            exit 1
+          fi
+          if ! printf '%s' "${V}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::非法的版本号: '${V}'（需形如 4.0.14）"
+            exit 1
+          fi
+          echo "release_version=${V}" >> "${GITHUB_OUTPUT}"
+          echo "==> 即将发布版本: ${V}"
+
+      - name: Set up JDK 17 + Maven
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          maven-version: '3.9'
+          cache: maven
+          # 由 setup-java 自动写入 ~/.m2/settings.xml 的 <server>id=central</server>
+          # 与导入 GPG 私钥（对应发布 profile 里的 publishingServerId=central）
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      - name: Build and deploy to Maven Central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+          RELEASE_VERSION: ${{ steps.ver.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          # 1) 现场把父 pom 及所有子模块版本设为发布版本号（去掉 -SNAPSHOT，与本机 publish.sh 一致）
+          mvn -B -ntp versions:set -DnewVersion="${RELEASE_VERSION}" -DprocessAllModules=true -DgenerateBackupPoms=false
+          # 2) 启用 release profile：source + javadoc + gpg 签名 + central-publishing 自动发布
+          #    -DskipTests 与本机发布脚本保持一致；如需在 CI 上跑全量测试，去掉该项即可。
+          mvn -B -ntp clean deploy -P release -DskipTests
+
+      # 可选：tag 触发时同步创建一个 GitHub Release。
+      # 不依赖 doc/updates/<version>.md 是否存在（缺失也不阻断发布），仅给出跳转说明。
+      - name: Create GitHub Release (tag trigger only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Brick BootKit ${{ github.ref_name }}
+          generate_release_notes: true
+          body: '已发布到 Maven Central：com.zqzqq:*:${{ steps.ver.outputs.release_version }}（同步 search.maven.org 约 30 分钟~2 小时）。变更详见 doc/updates/${{ steps.ver.outputs.release_version }}.md'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
