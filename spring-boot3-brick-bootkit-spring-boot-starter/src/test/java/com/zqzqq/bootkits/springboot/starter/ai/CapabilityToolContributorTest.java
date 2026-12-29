@@ -56,6 +56,10 @@ class CapabilityToolContributorTest {
         ToolCallback greet = tools.stream().filter(t -> t.name().equals("Greeter_greet")).findFirst().orElseThrow();
         Map<String, Object> schema = greet.parameterSchema();
         assertEquals("object", schema.get("type"));
-        assertEquals("Hello World", greet.call(Map.of("arg0", "World")));
+        // -parameters 编译：使用真实参数名 name
+        @SuppressWarnings("unchecked")
+        Map<String, Object> props = (Map<String, Object>) schema.get("properties");
+        assertTrue(props.containsKey("name"));
+        assertEquals("Hello World", greet.call(Map.of("name", "World")));
     }
 }

@@ -64,7 +64,7 @@ final class ServiceMethodTool implements ToolCallback {
         Map<String, Object> properties = new LinkedHashMap<>();
         List<String> required = new java.util.ArrayList<>();
         for (int i = 0; i < params.length; i++) {
-            String key = "arg" + i;
+            String key = paramKey(params[i], i);
             properties.put(key, Map.of("type", jsonType(params[i].getType())));
             required.add(key);
         }
@@ -86,8 +86,14 @@ final class ServiceMethodTool implements ToolCallback {
         Object[] argv = new Object[params.length];
         Map<String, Object> args = arguments == null ? Map.of() : arguments;
         for (int i = 0; i < params.length; i++) {
-            String key = "arg" + i;
-            Object raw = args.containsKey(key) ? args.get(key) : args.get(params[i].getName());
+            String key = paramKey(params[i], i);
+            Object raw = args.get(key);
+            if (raw == null) {
+                raw = args.get(params[i].getName());
+            }
+            if (raw == null) {
+                raw = args.get("arg" + i);
+            }
             argv[i] = raw == null ? null : mapper.convertValue(raw, params[i].getType());
         }
         try {
@@ -95,6 +101,12 @@ final class ServiceMethodTool implements ToolCallback {
         } catch (IllegalAccessException | InvocationTargetException e) {
             throw new IllegalStateException("工具调用失败: " + e.getMessage(), e);
         }
+    }
+
+    /** -parameters 编译时用真实名，否则回退 argN。 */
+    private static String paramKey(Parameter parameter, int index) {
+        String n = parameter.getName();
+        return (n != null && !n.startsWith("arg")) ? n : "arg" + index;
     }
 
     private static String jsonType(Class<?> type) {

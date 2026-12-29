@@ -98,7 +98,9 @@ public class AiAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
-                               ObjectProvider<AiMetrics> metricsProvider, ToolRegistry toolRegistry) {
-        return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable(), toolRegistry);
+                               ObjectProvider<AiMetrics> metricsProvider, ToolRegistry toolRegistry,
+                               ObjectProvider<com.zqzqq.bootkits.ai.observability.AiTracing> tracingProvider) {
+        return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable(),
+                toolRegistry, tracingProvider.getIfAvailable());
     }
 }

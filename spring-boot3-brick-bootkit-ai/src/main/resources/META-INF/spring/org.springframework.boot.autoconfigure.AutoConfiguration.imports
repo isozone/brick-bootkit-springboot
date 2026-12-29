@@ -1,4 +1,5 @@
 com.zqzqq.bootkits.ai.config.AiAutoConfiguration
 com.zqzqq.bootkits.ai.observability.AiMetricsAutoConfiguration
 com.zqzqq.bootkits.ai.observability.AiHealthAutoConfiguration
+com.zqzqq.bootkits.ai.observability.AiTracingAutoConfiguration
 com.zqzqq.bootkits.ai.web.AiMcpWebAutoConfiguration

@@ -30,6 +30,7 @@ import com.zqzqq.bootkits.ai.model.EmbeddingResult;
 import com.zqzqq.bootkits.ai.model.ToolCall;
 import com.zqzqq.bootkits.ai.model.ToolSpec;
 import com.zqzqq.bootkits.ai.observability.AiMetrics;
+import com.zqzqq.bootkits.ai.observability.AiTracing;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
 import com.zqzqq.bootkits.ai.spi.AiProvider;
@@ -65,30 +66,41 @@ public final class DefaultAiGateway implements AiGateway {
     private final AiProperties props;
     private final AiMetrics metrics;
     private final ToolRegistry toolRegistry;
+    private final AiTracing tracing;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<Capability, AtomicInteger> lastIndex = new ConcurrentHashMap<>();
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
-        this(chainResolver, registry, props, null, null);
+        this(chainResolver, registry, props, null, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props, AiMetrics metrics) {
-        this(chainResolver, registry, props, metrics, null);
+        this(chainResolver, registry, props, metrics, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                             AiMetrics metrics, ToolRegistry toolRegistry) {
+        this(chainResolver, registry, props, metrics, toolRegistry, null);
+    }
+
+    public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
+                            AiMetrics metrics, ToolRegistry toolRegistry, AiTracing tracing) {
         this.chainResolver = chainResolver;
         this.registry = registry;
         this.props = props;
         this.metrics = metrics;
         this.toolRegistry = toolRegistry;
+        this.tracing = tracing;
     }
 
     @Override
     public ChatResponse chat(ChatRequest request) {
         if (request == null) {
             throw new AiException("-", FailureKind.CLIENT, "request 不能为空");
+        }
+        if (tracing != null) {
+            return tracing.observe("CHAT", () -> runWithFailover(Capability.CHAT, props.getChatChain(),
+                    request.providerId(), provider -> ((ChatModel) provider).chat(request)));
         }
         return runWithFailover(Capability.CHAT, props.getChatChain(), request.providerId(),
                 provider -> ((ChatModel) provider).chat(request));
@@ -98,6 +110,10 @@ public final class DefaultAiGateway implements AiGateway {
     public EmbeddingResult embed(EmbeddingRequest request) {
         if (request == null) {
             throw new AiException("-", FailureKind.CLIENT, "request 不能为空");
+        }
+        if (tracing != null) {
+            return tracing.observe("EMBEDDING", () -> runWithFailover(Capability.EMBEDDING, props.getEmbeddingChain(),
+                    request.providerId(), provider -> ((EmbeddingModel) provider).embed(request)));
         }
         return runWithFailover(Capability.EMBEDDING, props.getEmbeddingChain(), request.providerId(),
                 provider -> ((EmbeddingModel) provider).embed(request));

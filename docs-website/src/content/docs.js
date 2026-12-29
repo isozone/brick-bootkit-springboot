@@ -1588,7 +1588,7 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
           '能力接口隔离：AiProvider + ChatModel / EmbeddingModel / StreamingChatModel，Capability 含 CHAT、EMBEDDING、STREAMING、TOOL。',
           'provider：openai-compat（OpenAI 兼容，含 tools 与流式 SSE）、ollama（本地/私有化，含 NDJSON 流式，默认关闭）。',
           '韧性两层：HttpJsonClient 做同 provider 退避重试（429/5xx/网络），DefaultAiGateway 做跨 provider 降级（AUTH/CLIENT 不降级）。',
-          'B 方案 MCP/工具网关：ToolCallback/ToolContributor 把能力注册表暴露成工具，McpToolServer 提供 tools/list 与 tools/call；AiGateway.chatWithTools 提供自动执行 tool_calls 的 agent 循环。'
+          'B 方案 MCP/工具网关：ToolCallback/ToolContributor 把能力注册表暴露成工具，McpToolServer 提供 tools/list 与 tools/call；AiGateway.chatWithTools 提供自动执行 tool_calls 的 agent 循环。MCP 传输支持 REST（/ai/mcp/tools/*）与 stdio JSON-RPC（initialize/tools/list/tools/call）。'
         ],
         sources: [
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/spi/Capability.java',
@@ -1596,6 +1596,9 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/spi/ToolCallback.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/tools/ToolRegistry.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/McpToolServer.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/McpJsonRpcHandler.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/McpStdioTransport.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/web/McpToolController.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/openai/OpenAiCompatibleProvider.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/ollama/OllamaProvider.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/transport/HttpJsonClient.java'
@@ -1635,10 +1638,13 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
         title: '可观测性',
         bullets: [
           'Micrometer 指标 brick.ai.request 与 brick.ai.failover（provided/optional，缺 Micrometer 时无害空实现）。',
-          'Actuator AiHealthIndicator（缺 Actuator 时不装配）。'
+          'Actuator AiHealthIndicator（缺 Actuator 时不装配）。',
+          '分布式追踪 AiTracing 基于 Micrometer Observation API，接入 micrometer-tracing-bridge-otel 即产出 OpenTelemetry span；缺 ObservationRegistry 时无害直通。',
+          '能力注册表→工具桥接在 starter 侧（CapabilityToolContributor，反射服务方法，-parameters 用真实参数名）。'
         ],
         sources: [
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiMetrics.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiTracing.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiHealthIndicator.java'
         ]
       }
