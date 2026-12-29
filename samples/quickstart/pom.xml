@@ -30,7 +30,7 @@
     <properties>
         <java.version>17</java.version>
         <!-- 本机需先 mvn install 该框架，再构建本样例 -->
-        <brick.version>4.0.11</brick.version>
+        <brick.version>4.0.13</brick.version>
         <spring-cloud.version>2025.0.0</spring-cloud.version>
     </properties>
 

@@ -2,7 +2,7 @@
 
 export const siteMeta = {
   product: 'Brick BootKit SpringBoot',
-  version: '4.0.12',
+  version: '4.0.13',
   checkedAt: '2026-09-11',
   repo: 'https://github.com/v18268185209/brick-bootkit-springboot',
   docs: 'http://brickbootkit.aius.autos/',
@@ -34,13 +34,13 @@ export const docPages = [
     path: '/',
     title: '源码驱动的文档站',
     lead: '这版 docs-website 以仓库源码为唯一事实来源，先保证“真”，再追求“好看”。',
-    badges: ['Version 4.0.12', 'Java 17+', 'Spring Boot 3.5.5', 'Checked 2026-09-11'],
+    badges: ['Version 4.0.13', 'Java 17+', 'Spring Boot 3.5.5', 'Checked 2026-09-11'],
     sections: [
       {
         id: 'facts',
         title: '事实快照',
         paragraphs: [
-          '父工程版本在 `pom.xml` 中定义为 `4.0.12`，并包含 16 个模块（含 Brick Protocol 协议与传输扩展）。',
+          '父工程版本在 `pom.xml` 中定义为 `4.0.13`，并包含 16 个模块（含 Brick Protocol 协议与传输扩展）。',
           '默认 Java 版本为 17，`spring-boot.version` 在父工程中固定为 `3.5.5`。',
           '文档中涉及的配置项来自 `AutoIntegrationConfiguration` 与 Web 模块配置类，不使用猜测字段。'
         ],
@@ -143,14 +143,14 @@ export const docPages = [
           content: String.raw`<dependency>
   <groupId>com.zqzqq</groupId>
   <artifactId>spring-boot3-brick-bootkit</artifactId>
-  <version>4.0.12</version>
+  <version>4.0.13</version>
 </dependency>
 
 <!-- 可选：Web 管理控制台 -->
 <dependency>
   <groupId>com.zqzqq</groupId>
   <artifactId>spring-boot3-brick-bootkit-web</artifactId>
-  <version>4.0.12</version>
+  <version>4.0.13</version>
 </dependency>`
         },
         sources: ['spring-boot3-brick-bootkit/pom.xml', 'spring-boot3-brick-bootkit-web/pom.xml']
@@ -239,7 +239,7 @@ public class Application {
         bullets: [
           '父工程 artifactId: `spring-boot3-brick-bootkit-parent`',
           'groupId: `com.zqzqq`',
-          'version: `4.0.12`'
+          'version: `4.0.13`'
         ],
         sources: ['pom.xml']
       },
@@ -848,7 +848,7 @@ export PLUGIN_DEVELOPMENT_MODE=coexist`
           content: String.raw`<plugin>
   <groupId>com.zqzqq</groupId>
   <artifactId>spring-boot3-brick-bootkit-maven-packager</artifactId>
-  <version>4.0.12</version>
+  <version>4.0.13</version>
   <configuration>
     <mode>prod</mode>
     <pluginInfo>
@@ -1506,6 +1506,22 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
     title: '版本变化（源码可验证）',
     lead: '这里只记录在仓库中有明确代码落点的变化。',
     sections: [
+      {
+        id: 'v4013-highlights',
+        title: '4.0.13 可见变更',
+        bullets: [
+          '修复 `spring-boot3-brick-bootkit-maven-packager` 描述符版本不一致导致 Maven 构建报错：`plugin.xml` / `plugin-help.xml` `<version>` 同步为 `4.0.13`。',
+          '全量版本对齐：根 POM 及 16 个 reactor 子模块 `<parent>` 由 `4.0.12-SNAPSHOT` → `4.0.13`，`.publish-version` 同步。',
+          '脚手架 / 模板 / 样例 / demo 中引用框架版本处（`templates`、`samples`、`web-demo`、`report-plugin`、`tools/preflight`、`tools/scaffold`）统一 `4.0.13`。',
+          '接入示例、版本徽章与兼容矩阵基线统一为 `4.0.13`。'
+        ],
+        sources: [
+          'spring-boot3-brick-bootkit-maven-packager/src/main/resources/META-INF/maven/plugin.xml',
+          'spring-boot3-brick-bootkit-maven-packager/src/main/resources/META-INF/maven/com.zqzqq.brick-bootkits-springboot-plugin-maven-packager/plugin-help.xml',
+          '.publish-version',
+          'doc/updates/4.0.13.md'
+        ]
+      },
       {
         id: 'v4012-highlights',
         title: '4.0.12 可见变更',

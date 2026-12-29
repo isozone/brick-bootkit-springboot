@@ -531,7 +531,7 @@ public class ScaffoldGenerator {
         sb.append("\n");
         sb.append("    <properties>\n");
         sb.append("        <java.version>").append(javaVersion).append("</java.version>\n");
-        sb.append("        <brick-bootkit.version>4.0.11</brick-bootkit.version>\n");
+        sb.append("        <brick-bootkit.version>4.0.13</brick-bootkit.version>\n");
         sb.append("    </properties>\n");
         sb.append("\n");
         sb.append("    <dependencies>\n");

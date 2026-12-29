@@ -36,7 +36,7 @@ import java.util.stream.Stream;
 public class Preflight {
 
     /** 框架版本，仅用于报告展示，需随发版同步。 */
-    private static final String KIT_VERSION = "4.0.11";
+    private static final String KIT_VERSION = "4.0.13";
     private static final int MIN_JAVA = 17;
     private static final int MIN_BOOT_MAJOR = 3;
 
