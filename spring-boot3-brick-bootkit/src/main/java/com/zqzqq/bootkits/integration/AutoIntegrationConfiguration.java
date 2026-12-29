@@ -25,9 +25,7 @@ import com.zqzqq.bootkits.integration.rollout.PluginRolloutMode;
 import com.zqzqq.bootkits.utils.ResourceUtils;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.util.ObjectUtils;
 
 import java.util.List;
@@ -36,8 +34,6 @@ import java.util.Set;
 /**
  * Auto integration configuration.
  */
-@Configuration
-@ConditionalOnMissingBean(IntegrationConfiguration.class)
 @EqualsAndHashCode(callSuper = true)
 @ConfigurationProperties(prefix = "plugin")
 @Data
