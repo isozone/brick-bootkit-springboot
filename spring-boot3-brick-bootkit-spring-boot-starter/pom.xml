@@ -46,6 +46,14 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- Brick BootKit AI 能力（optional）：存在时把能力注册表桥接为模型工具 -->
+        <dependency>
+            <groupId>com.zqzqq</groupId>
+            <artifactId>spring-boot3-brick-bootkit-ai</artifactId>
+            <version>${project.version}</version>
+            <optional>true</optional>
+        </dependency>
+
         <!-- Micrometer -->
         <dependency>
             <groupId>io.micrometer</groupId>

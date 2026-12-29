@@ -35,6 +35,13 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
+        <!-- 可选 REST 传输（MCP tools 端点）：仅 web 应用装配，非 web 时不生效 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!-- 日志 -->
         <dependency>
             <groupId>org.slf4j</groupId>

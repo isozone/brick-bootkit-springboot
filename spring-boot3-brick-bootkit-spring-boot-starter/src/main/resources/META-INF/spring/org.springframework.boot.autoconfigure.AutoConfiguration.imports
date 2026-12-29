@@ -1,1 +1,2 @@
 com.zqzqq.bootkits.springboot.starter.BrickBootkitAutoConfiguration
+com.zqzqq.bootkits.springboot.starter.ai.AiToolBridgeAutoConfiguration
