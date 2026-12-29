@@ -779,8 +779,7 @@ export PLUGIN_DEVELOPMENT_MODE=coexist`
         },
         sources: [
           'spring-boot3-brick-bootkit-maven-packager/src/main/java/com/zqzqq/bootkits/plugin/pack/RepackageMojo.java',
-          'spring-boot3-brick-bootkit-maven-packager/src/main/java/com/zqzqq/bootkits/plugin/pack/PrepareMetaMojo.java',
-          'spring-boot3-brick-bootkit-maven-packager/src/main/resources/META-INF/maven/plugin.xml'
+          'spring-boot3-brick-bootkit-maven-packager/src/main/java/com/zqzqq/bootkits/plugin/pack/PrepareMetaMojo.java'
         ]
       },
       {
@@ -826,7 +825,6 @@ export PLUGIN_DEVELOPMENT_MODE=coexist`
           '如果你只需要避免覆写 `developmentMode()`，优先配置 `mainConfig.developmentMode`。'
         ],
         sources: [
-          'spring-boot3-brick-bootkit-maven-packager/src/main/resources/META-INF/maven/plugin.xml',
           'spring-boot3-brick-bootkit-maven-packager/src/main/java/com/zqzqq/bootkits/plugin/pack/AbstractPackagerMojo.java',
           'spring-boot3-brick-bootkit-maven-packager/src/main/java/com/zqzqq/bootkits/plugin/pack/RepackageMojo.java',
           'spring-boot3-brick-bootkit-maven-packager/src/main/java/com/zqzqq/bootkits/plugin/pack/PrepareMetaMojo.java',
@@ -1510,14 +1508,13 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
         id: 'v4013-highlights',
         title: '4.0.13 可见变更',
         bullets: [
-          '修复 `spring-boot3-brick-bootkit-maven-packager` 描述符版本不一致导致 Maven 构建报错：`plugin.xml` / `plugin-help.xml` `<version>` 同步为 `4.0.13`。',
+          '根治 `spring-boot3-brick-bootkit-maven-packager` 描述符版本漂移：改为 `maven-plugin` 打包，由 maven-plugin-plugin 在构建期自动生成 plugin.xml / plugin-help.xml，并移除手写的 plugin.xml / plugin-help.xml。',
           '全量版本对齐：根 POM 及 16 个 reactor 子模块 `<parent>` 由 `4.0.12-SNAPSHOT` → `4.0.13`，`.publish-version` 同步。',
           '脚手架 / 模板 / 样例 / demo 中引用框架版本处（`templates`、`samples`、`web-demo`、`report-plugin`、`tools/preflight`、`tools/scaffold`）统一 `4.0.13`。',
           '接入示例、版本徽章与兼容矩阵基线统一为 `4.0.13`。'
         ],
         sources: [
-          'spring-boot3-brick-bootkit-maven-packager/src/main/resources/META-INF/maven/plugin.xml',
-          'spring-boot3-brick-bootkit-maven-packager/src/main/resources/META-INF/maven/com.zqzqq.brick-bootkits-springboot-plugin-maven-packager/plugin-help.xml',
+          'spring-boot3-brick-bootkit-maven-packager/pom.xml',
           '.publish-version',
           'doc/updates/4.0.13.md'
         ]
