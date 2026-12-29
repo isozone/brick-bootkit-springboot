@@ -117,6 +117,18 @@ class HttpJsonClientTest {
     }
 
     @Test
+    void requestTimeoutOverridesDefault() throws Exception {
+        HttpClient http = mock(HttpClient.class);
+        doReturn(resp(200, "{}")).when(http).send(any(), any());
+        HttpJsonClient client = new HttpJsonClient(http, Duration.ofSeconds(5), 0);
+        client.postJson("https://x/v1/chat", null, "{}", "openai-compat", Duration.ofMillis(250));
+        org.mockito.ArgumentCaptor<java.net.http.HttpRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(java.net.http.HttpRequest.class);
+        verify(http).send(captor.capture(), any());
+        assertEquals(Duration.ofMillis(250), captor.getValue().timeout().orElseThrow());
+    }
+
+    @Test
     void ioExceptionRetriesThenFailoverable() throws Exception {
         HttpClient http = mock(HttpClient.class);
         doThrow(new IOException("net down")).when(http).send(any(), any());

@@ -86,7 +86,7 @@ public final class CachingEmbeddingModel implements EmbeddingModel {
 
         if (!missingTexts.isEmpty()) {
             EmbeddingResult fresh = delegate.embed(
-                    new EmbeddingRequest(request.providerId(), model, missingTexts, request.user()));
+                    new EmbeddingRequest(request.providerId(), model, missingTexts, request.user(), request.timeout()));
             List<Embedding> vectors = fresh.embeddings();
             for (int j = 0; j < missingIndex.size(); j++) {
                 if (j >= vectors.size()) {

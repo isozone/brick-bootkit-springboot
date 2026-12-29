@@ -104,7 +104,8 @@ public final class OpenAiCompatibleProvider implements StreamingChatModel, Embed
             throw new AiException(PROVIDER_ID, FailureKind.CLIENT, "request 不能为空");
         }
         String url = trimTrailingSlash(cfg.getBaseUrl()) + "/chat/completions";
-        String json = http.postJson(url, authHeaders(), writeJson(buildChatBody(request, false)), PROVIDER_ID);
+        String json = http.postJson(url, authHeaders(), writeJson(buildChatBody(request, false)), PROVIDER_ID,
+                request.timeout());
         return parseChat(json);
     }
 
@@ -145,7 +146,8 @@ public final class OpenAiCompatibleProvider implements StreamingChatModel, Embed
             throw new AiException(PROVIDER_ID, FailureKind.CLIENT, "inputs 不能为空");
         }
         String url = trimTrailingSlash(cfg.getBaseUrl()) + "/embeddings";
-        String json = http.postJson(url, authHeaders(), writeJson(buildEmbedBody(request)), PROVIDER_ID);
+        String json = http.postJson(url, authHeaders(), writeJson(buildEmbedBody(request)), PROVIDER_ID,
+                request.timeout());
         return parseEmbed(json);
     }
 

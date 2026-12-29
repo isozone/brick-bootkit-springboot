@@ -71,29 +71,36 @@ public final class DefaultAiGateway implements AiGateway {
     private final ToolRegistry toolRegistry;
     private final AiTracing tracing;
     private final CostEstimator costEstimator;
+    private final com.zqzqq.bootkits.ai.resilience.ProviderCircuitBreaker breaker;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<Capability, AtomicInteger> lastIndex = new ConcurrentHashMap<>();
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
-        this(chainResolver, registry, props, null, null, null, null);
+        this(chainResolver, registry, props, null, null, null, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props, AiMetrics metrics) {
-        this(chainResolver, registry, props, metrics, null, null, null);
+        this(chainResolver, registry, props, metrics, null, null, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                             AiMetrics metrics, ToolRegistry toolRegistry) {
-        this(chainResolver, registry, props, metrics, toolRegistry, null, null);
+        this(chainResolver, registry, props, metrics, toolRegistry, null, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                             AiMetrics metrics, ToolRegistry toolRegistry, AiTracing tracing) {
-        this(chainResolver, registry, props, metrics, toolRegistry, tracing, null);
+        this(chainResolver, registry, props, metrics, toolRegistry, tracing, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                             AiMetrics metrics, ToolRegistry toolRegistry, AiTracing tracing, CostEstimator costEstimator) {
+        this(chainResolver, registry, props, metrics, toolRegistry, tracing, costEstimator, null);
+    }
+
+    public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
+                            AiMetrics metrics, ToolRegistry toolRegistry, AiTracing tracing, CostEstimator costEstimator,
+                            com.zqzqq.bootkits.ai.resilience.ProviderCircuitBreaker breaker) {
         this.chainResolver = chainResolver;
         this.registry = registry;
         this.props = props;
@@ -101,6 +108,7 @@ public final class DefaultAiGateway implements AiGateway {
         this.toolRegistry = toolRegistry;
         this.tracing = tracing;
         this.costEstimator = costEstimator;
+        this.breaker = breaker;
     }
 
     @Override
@@ -123,10 +131,12 @@ public final class DefaultAiGateway implements AiGateway {
         }
         if (tracing != null) {
             return tracing.observe("EMBEDDING", () -> runWithFailover(Capability.EMBEDDING, props.getEmbeddingChain(),
-                    request.providerId(), provider -> ((EmbeddingModel) provider).embed(request)));
+                    request.providerId(), provider -> new com.zqzqq.bootkits.ai.provider.batching.BatchingEmbeddingModel(
+                            (EmbeddingModel) provider).embed(request)));
         }
         return runWithFailover(Capability.EMBEDDING, props.getEmbeddingChain(), request.providerId(),
-                provider -> ((EmbeddingModel) provider).embed(request));
+                provider -> new com.zqzqq.bootkits.ai.provider.batching.BatchingEmbeddingModel(
+                        (EmbeddingModel) provider).embed(request));
     }
 
     @Override
@@ -145,6 +155,7 @@ public final class DefaultAiGateway implements AiGateway {
                 .endUserId(request.user())
                 .tools(request.tools())
                 .jsonMode()
+                .timeout(request.timeout())
                 .build();
         ChatResponse response = chat(jsonReq);
         String content = response.content();
@@ -198,7 +209,8 @@ public final class DefaultAiGateway implements AiGateway {
         ChatResponse response = null;
         for (int step = 0; step < Math.max(1, maxSteps); step++) {
             ChatRequest stepRequest = new ChatRequest(request.providerId(), request.model(), messages,
-                    request.temperature(), request.maxTokens(), request.topP(), request.stop(), request.user(), tools);
+                    request.temperature(), request.maxTokens(), request.topP(), request.stop(), request.user(), tools,
+                    request.responseFormat(), request.timeout());
             response = chat(stepRequest);
             ChatMessage assistant = response.choices().isEmpty() ? null : response.choices().get(0).message();
             if (assistant == null || assistant.toolCalls() == null || assistant.toolCalls().isEmpty()) {
@@ -268,15 +280,25 @@ public final class DefaultAiGateway implements AiGateway {
         for (int off = 0; off < size; off++) {
             int idx = (start + off) % size;
             AiProvider provider = chain.get(idx);
+            if (breaker != null && size > 1 && breaker.isOpen(provider.providerId())) {
+                log.debug("跳过熔断中的 provider: {}", provider.providerId());
+                continue;
+            }
             long t0 = System.nanoTime();
             try {
                 R result = call.apply(provider);
+                if (breaker != null) {
+                    breaker.recordSuccess(provider.providerId());
+                }
                 lastIndex.computeIfAbsent(capability, k -> new AtomicInteger(0)).set(idx);
                 record(capability, provider, "ok", t0);
                 recordUsage(provider, result);
                 return result;
             } catch (AiException e) {
                 record(capability, provider, e.getKind().name(), t0);
+                if (breaker != null && e.getKind().failoverable()) {
+                    breaker.recordFailure(provider.providerId());
+                }
                 boolean lastCandidate = (off == size - 1);
                 if (!e.getKind().failoverable() || lastCandidate) {
                     throw e;
@@ -288,7 +310,7 @@ public final class DefaultAiGateway implements AiGateway {
                         provider.providerId(), e.getKind(), e.getMessage());
             }
         }
-        throw new AiException("-", FailureKind.CLIENT, "所有 provider 均失败: " + capability);
+        throw new AiException("-", FailureKind.RETRYABLE, "所有 provider 均失败或处于熔断: " + capability);
     }
 
     private void record(Capability capability, AiProvider provider, String outcome, long startNano) {

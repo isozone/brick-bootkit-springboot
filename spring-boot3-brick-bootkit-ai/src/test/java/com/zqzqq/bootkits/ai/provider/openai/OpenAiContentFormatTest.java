@@ -44,11 +44,11 @@ class OpenAiContentFormatTest {
 
     private String capturedBodyFor(ChatRequest request) {
         HttpJsonClient http = mock(HttpJsonClient.class);
-        when(http.postJson(any(), any(), any(), any())).thenReturn(
+        when(http.postJson(any(), any(), any(), any(), any())).thenReturn(
                 "{\"id\":\"1\",\"model\":\"gpt\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}");
         new OpenAiCompatibleProvider(cfg(), http).chat(request);
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(http).postJson(any(), any(), body.capture(), any());
+        verify(http).postJson(any(), any(), body.capture(), any(), any());
         return body.getValue();
     }
 

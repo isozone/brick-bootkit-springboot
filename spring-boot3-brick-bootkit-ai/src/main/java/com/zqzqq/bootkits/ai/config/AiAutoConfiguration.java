@@ -131,11 +131,19 @@ public class AiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public com.zqzqq.bootkits.ai.resilience.ProviderCircuitBreaker aiProviderCircuitBreaker() {
+        return new com.zqzqq.bootkits.ai.resilience.ProviderCircuitBreaker();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                                ObjectProvider<AiMetrics> metricsProvider, ToolRegistry toolRegistry,
                                ObjectProvider<com.zqzqq.bootkits.ai.observability.AiTracing> tracingProvider,
-                               ObjectProvider<com.zqzqq.bootkits.ai.observability.CostEstimator> costProvider) {
+                               ObjectProvider<com.zqzqq.bootkits.ai.observability.CostEstimator> costProvider,
+                               ObjectProvider<com.zqzqq.bootkits.ai.resilience.ProviderCircuitBreaker> breakerProvider) {
         return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable(),
-                toolRegistry, tracingProvider.getIfAvailable(), costProvider.getIfAvailable());
+                toolRegistry, tracingProvider.getIfAvailable(), costProvider.getIfAvailable(),
+                breakerProvider.getIfAvailable());
     }
 }

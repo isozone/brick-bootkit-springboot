@@ -62,11 +62,18 @@ public final class HttpJsonClient {
      * 发送 JSON POST，成功返回响应体字符串；失败抛 {@link AiException}（带 {@link FailureKind}）。
      */
     public String postJson(String url, Map<String, String> headers, String jsonBody, String providerId) {
+        return postJson(url, headers, jsonBody, providerId, null);
+    }
+
+    /** 带 per-request 超时覆盖的 POST（{@code requestTimeout} 为空则用传输层默认）。 */
+    public String postJson(String url, Map<String, String> headers, String jsonBody, String providerId,
+                           Duration requestTimeout) {
+        Duration eff = requestTimeout != null ? requestTimeout : timeout;
         int attempt = 0;
         while (true) {
             try {
                 HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
-                        .timeout(timeout)
+                        .timeout(eff)
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
                 if (headers != null) {

@@ -95,7 +95,7 @@ public final class OllamaProvider implements StreamingChatModel, EmbeddingModel 
             throw new AiException(PROVIDER_ID, FailureKind.CLIENT, "request 不能为空");
         }
         String url = trim(cfg.getBaseUrl()) + "/api/chat";
-        String json = http.postJson(url, null, writeJson(chatBody(request, false)), PROVIDER_ID);
+        String json = http.postJson(url, null, writeJson(chatBody(request, false)), PROVIDER_ID, request.timeout());
         return parseChat(json);
     }
 
@@ -138,7 +138,7 @@ public final class OllamaProvider implements StreamingChatModel, EmbeddingModel 
         root.put("model", isBlank(request.model()) ? cfg.getEmbeddingModel() : request.model());
         root.put("input", request.inputs());
         String url = trim(cfg.getBaseUrl()) + "/api/embed";
-        String json = http.postJson(url, null, writeJson(root), PROVIDER_ID);
+        String json = http.postJson(url, null, writeJson(root), PROVIDER_ID, request.timeout());
         return parseEmbed(json);
     }
 

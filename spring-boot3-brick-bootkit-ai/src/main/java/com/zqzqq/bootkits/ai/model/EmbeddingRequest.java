@@ -16,6 +16,7 @@
 
 package com.zqzqq.bootkits.ai.model;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,13 +27,19 @@ import java.util.List;
  * @param model      向量模型；null 时 provider 用默认向量模型
  * @param inputs     待向量化文本
  * @param user       终端用户标识（可选）
+ * @param timeout    本次请求超时覆盖（可选）
  * @author brick-bootkit
  * @since 4.1.0
  */
-public record EmbeddingRequest(String providerId, String model, List<String> inputs, String user) {
+public record EmbeddingRequest(String providerId, String model, List<String> inputs, String user, Duration timeout) {
 
     public EmbeddingRequest {
         inputs = inputs == null ? List.of() : List.copyOf(inputs);
+    }
+
+    /** 兼容 4 参构造。 */
+    public EmbeddingRequest(String providerId, String model, List<String> inputs, String user) {
+        this(providerId, model, inputs, user, null);
     }
 
     public static Builder builder() {
@@ -45,6 +52,7 @@ public record EmbeddingRequest(String providerId, String model, List<String> inp
         private String model;
         private final List<String> inputs = new ArrayList<>();
         private String user;
+        private Duration timeout;
 
         public Builder providerId(String p) {
             this.providerId = p;
@@ -71,8 +79,13 @@ public record EmbeddingRequest(String providerId, String model, List<String> inp
             return this;
         }
 
+        public Builder timeout(Duration t) {
+            this.timeout = t;
+            return this;
+        }
+
         public EmbeddingRequest build() {
-            return new EmbeddingRequest(providerId, model, inputs, user);
+            return new EmbeddingRequest(providerId, model, inputs, user, timeout);
         }
     }
 }

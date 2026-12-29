@@ -27,7 +27,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (capability, provider) (rate(brick_ai_request_seconds_count[5m]))",
+          "expr": "sum by (capability, provider) (rate(brick.ai.request_seconds_count[5m]))",
           "legendFormat": "{{capability}}/{{provider}}"
         }
       ]
@@ -41,7 +41,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, capability) (rate(brick_ai_request_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, capability) (rate(brick.ai.request_seconds_bucket[5m])))",
           "legendFormat": "p95 {{capability}}"
         }
       ]
@@ -55,7 +55,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (provider) (rate(brick_ai_request_seconds_count{outcome!=\"ok\"}[5m])) / sum by (provider) (rate(brick_ai_request_seconds_count[5m]))",
+          "expr": "sum by (provider) (rate(brick.ai.request_seconds_count{outcome!=\"ok\"}[5m])) / sum by (provider) (rate(brick.ai.request_seconds_count[5m]))",
           "legendFormat": "{{provider}}"
         }
       ],
@@ -70,8 +70,37 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (capability) (rate(brick_ai_failover_total[5m]))",
+          "expr": "sum by (capability) (rate(brick.ai.failover_total[5m]))",
           "legendFormat": "failover {{capability}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Token 用量速率 (tokens/s)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider, type) (rate(brick.ai.tokens_total[5m]))",
+          "legendFormat": "{{provider}}/{{type}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "成本速率 (USD/s)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider) (rate(brick.ai.cost_total[5m]))",
+          "legendFormat": "{{provider}}"
         }
       ]
     }

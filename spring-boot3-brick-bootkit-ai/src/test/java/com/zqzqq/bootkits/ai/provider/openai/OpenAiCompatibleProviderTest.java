@@ -88,6 +88,19 @@ class OpenAiCompatibleProviderTest {
     }
 
     @Test
+    void chatPassesRequestTimeoutToTransport() {
+        HttpJsonClient http = mock(HttpJsonClient.class);
+        when(http.postJson(any(), any(), any(), any(), any())).thenReturn(
+                "{\"id\":\"c1\",\"model\":\"gpt-4o-mini\",\"choices\":[{\"index\":0,"
+                        + "\"message\":{\"role\":\"assistant\",\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}");
+        Duration timeout = Duration.ofSeconds(2);
+        new OpenAiCompatibleProvider(cfg(), http).chat(
+                ChatRequest.builder().userMessage("hello").timeout(timeout).build());
+        org.mockito.Mockito.verify(http).postJson(any(), any(), any(),
+                org.mockito.ArgumentMatchers.eq("openai-compat"), org.mockito.ArgumentMatchers.eq(timeout));
+    }
+
+    @Test
     void embedParsesVectors() throws Exception {
         HttpClient http = mock(HttpClient.class);
         String embJson = "{\"model\":\"text-embedding-3-small\","

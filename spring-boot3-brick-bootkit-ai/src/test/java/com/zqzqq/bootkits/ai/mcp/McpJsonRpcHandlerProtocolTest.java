@@ -117,6 +117,41 @@ class McpJsonRpcHandlerProtocolTest {
     }
 
     @Test
+    void completeSessionConformsToMcpLifecycle() throws Exception {
+        McpResourceProvider resources = new McpResourceProvider() {
+            @Override
+            public List<Resource> list() {
+                return List.of(new Resource("file:///a", "A", null, "text/plain"));
+            }
+
+            @Override
+            public Optional<ResourceContents> read(String uri) {
+                return "file:///a".equals(uri) ? Optional.of(new ResourceContents(uri, "text/plain", "hello")) : Optional.empty();
+            }
+        };
+        McpJsonRpcHandler h = new McpJsonRpcHandler(
+                new McpToolServer(new ToolRegistry(List.of(tool("echo"), tool("second")), List.of())), resources, 1);
+
+        String init = h.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
+                + "\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"stub\",\"version\":\"1\"}}}");
+        assertEquals("2025-03-26", om.readTree(init).path("result").path("protocolVersion").asText());
+        assertNull(h.handle("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
+
+        String firstPage = h.handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}");
+        assertEquals("echo", om.readTree(firstPage).path("result").path("tools").get(0).path("name").asText());
+        String next = h.handle("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\",\"params\":{\"cursor\":\""
+                + om.readTree(firstPage).path("result").path("nextCursor").asText() + "\"}}");
+        assertEquals("second", om.readTree(next).path("result").path("tools").get(0).path("name").asText());
+
+        String call = h.handle("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\","
+                + "\"params\":{\"name\":\"echo\",\"arguments\":{}}}");
+        assertEquals("ok", om.readTree(call).path("result").path("content").get(0).path("text").asText());
+
+        String list = h.handle("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"resources/list\"}");
+        assertEquals("file:///a", om.readTree(list).path("result").path("resources").get(0).path("uri").asText());
+    }
+
+    @Test
     void emitsToolsListChangedNotification() {
         McpJsonRpcHandler h = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
         assertTrue(h.toolsListChangedNotification().contains("notifications/tools/list_changed"));
