@@ -9,6 +9,7 @@
 - `host-grayscale`：灰度发布宿主模板（rolloutMode=gray + 探针示例 + 失败回滚）
 - `plugin-with-dependency`：带插件间依赖声明的插件模板（配合依赖分析）
 - `plugin-capability-demo`：新能力演示插件（服务注册中心 + 事件总线 + 配置热更新 + 安全扫描串联）
+- `host-ai-demo`：可选 AI 能力模块演示（注入 `AiGateway`，宿主调用对话/向量）
 
 **故障模板（用于培训/演示/排障验证）**
 - `host-broken-main-package`：故意演示 `plugin.mainPackage` 缺失时的错误模板

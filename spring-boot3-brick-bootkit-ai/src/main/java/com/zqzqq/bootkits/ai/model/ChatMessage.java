@@ -16,16 +16,30 @@
 
 package com.zqzqq.bootkits.ai.model;
 
+import java.util.List;
+
 /**
  * 单条对话消息。
  *
- * @param role    角色
- * @param content 文本内容
- * @param name    可选的消息名（多主体场景）
+ * @param role       角色
+ * @param content    文本内容
+ * @param name       可选消息名
+ * @param toolCalls  assistant 消息携带的工具调用（响应回填/多轮）
+ * @param toolCallId tool 角色消息回传结果对应的调用 id
  * @author brick-bootkit
  * @since 4.1.0
  */
-public record ChatMessage(Role role, String content, String name) {
+public record ChatMessage(Role role, String content, String name,
+                          List<ToolCall> toolCalls, String toolCallId) {
+
+    public ChatMessage {
+        toolCalls = toolCalls == null ? null : List.copyOf(toolCalls);
+    }
+
+    /** 常用三参构造。 */
+    public ChatMessage(Role role, String content, String name) {
+        this(role, content, name, null, null);
+    }
 
     public static ChatMessage system(String content) {
         return new ChatMessage(Role.SYSTEM, content, null);
@@ -37,5 +51,15 @@ public record ChatMessage(Role role, String content, String name) {
 
     public static ChatMessage assistant(String content) {
         return new ChatMessage(Role.ASSISTANT, content, null);
+    }
+
+    /** 带工具调用的 assistant 消息。 */
+    public static ChatMessage assistantToolCalls(List<ToolCall> toolCalls) {
+        return new ChatMessage(Role.ASSISTANT, null, null, toolCalls, null);
+    }
+
+    /** tool 角色回传结果。 */
+    public static ChatMessage tool(String toolCallId, String content) {
+        return new ChatMessage(Role.TOOL, content, null, null, toolCallId);
     }
 }

@@ -1562,6 +1562,84 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
     ]
   },
   {
+    id: 'ai',
+    path: '/ai',
+    title: 'AI 能力模块',
+    lead: '可选模块 spring-boot3-brick-bootkit-ai：统一模型调用门面（对话/向量/流式/tool-use），OpenAI 兼容与 Ollama provider，按能力路由 + 跨 provider 降级 + 可观测性。',
+    sections: [
+      {
+        id: 'ai-usage',
+        title: '引入与使用',
+        bullets: [
+          '引入依赖 com.zqzqq:spring-boot3-brick-bootkit-ai（独立模块，不引入即对核心零影响）。',
+          '注入 AiGateway：chat(...)、embed(...)、chatStream(...)。',
+          '自动配置随 plugin.ai.enabled 生效，AiAutoConfiguration 位于本模块 META-INF/spring 的 AutoConfiguration.imports。'
+        ],
+        sources: [
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/AiGateway.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/DefaultAiGateway.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/config/AiAutoConfiguration.java'
+        ]
+      },
+      {
+        id: 'ai-capabilities',
+        title: '能力与 provider',
+        bullets: [
+          '能力接口隔离：AiProvider + ChatModel / EmbeddingModel / StreamingChatModel，Capability 含 CHAT、EMBEDDING、STREAMING、TOOL。',
+          'provider：openai-compat（OpenAI 兼容，含 tools 与流式 SSE）、ollama（本地/私有化，默认关闭）。',
+          '韧性两层：HttpJsonClient 做同 provider 退避重试（429/5xx/网络），DefaultAiGateway 做跨 provider 降级（AUTH/CLIENT 不降级）。'
+        ],
+        sources: [
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/spi/Capability.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/openai/OpenAiCompatibleProvider.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/ollama/OllamaProvider.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/transport/HttpJsonClient.java'
+        ]
+      },
+      {
+        id: 'ai-config',
+        title: '配置项（plugin.ai.*）',
+        table: {
+          columns: ['配置项', '说明'],
+          rows: [
+            ['plugin.ai.enabled', 'AI 能力总开关'],
+            ['plugin.ai.chatChain', '对话 provider 链，空表示按能力自动发现'],
+            ['plugin.ai.embeddingChain', '向量 provider 链'],
+            ['plugin.ai.failover', '降级策略 FIRST/LAST'],
+            ['plugin.ai.transport', '传输层 timeout/maxRetries'],
+            ['plugin.ai.openai', 'OpenAI 兼容 provider 配置根'],
+            ['plugin.ai.openai.enabled', '是否装配 openai provider'],
+            ['plugin.ai.openai.baseUrl', '基础地址'],
+            ['plugin.ai.openai.apiKey', 'API Key，建议外部注入'],
+            ['plugin.ai.openai.model', '默认对话模型'],
+            ['plugin.ai.openai.embeddingModel', '默认向量模型'],
+            ['plugin.ai.openai.embeddingDimension', '向量维度'],
+            ['plugin.ai.ollama', 'Ollama provider 配置根'],
+            ['plugin.ai.ollama.enabled', '是否装配 ollama provider，默认 false'],
+            ['plugin.ai.ollama.baseUrl', 'ollama 服务地址'],
+            ['plugin.ai.ollama.model', 'ollama 对话模型'],
+            ['plugin.ai.ollama.embeddingModel', 'ollama 向量模型']
+          ]
+        },
+        sources: [
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/config/AiProperties.java'
+        ]
+      },
+      {
+        id: 'ai-observability',
+        title: '可观测性',
+        bullets: [
+          'Micrometer 指标 brick.ai.request 与 brick.ai.failover（provided/optional，缺 Micrometer 时无害空实现）。',
+          'Actuator AiHealthIndicator（缺 Actuator 时不装配）。'
+        ],
+        sources: [
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiMetrics.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiHealthIndicator.java'
+        ]
+      }
+    ]
+  },
+  {
     id: 'faq',
     path: '/faq',
     title: 'FAQ',

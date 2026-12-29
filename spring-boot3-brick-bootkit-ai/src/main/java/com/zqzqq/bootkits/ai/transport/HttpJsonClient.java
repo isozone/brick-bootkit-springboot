@@ -28,6 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * 共享 JSON over HTTP 传输层：连接池、超时、按 {@link FailureKind} 分类、退避+jitter 重试。
@@ -94,6 +96,37 @@ public final class HttpJsonClient {
                 Thread.currentThread().interrupt();
                 throw new AiException(providerId, FailureKind.INTERRUPTED, "调用被中断", e);
             }
+        }
+    }
+
+    /**
+     * SSE 流式 POST：逐行回调（每行一条 SSE 文本）。非 2xx 或网络错误抛 {@link AiException}；
+     * 流已开始后不再重试（避免半程重复输出）。
+     */
+    public void postSse(String url, Map<String, String> headers, String jsonBody, String providerId,
+                        Consumer<String> lineConsumer) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                .timeout(timeout)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+        if (headers != null) {
+            headers.forEach(builder::header);
+        }
+        try {
+            HttpResponse<Stream<String>> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofLines());
+            int status = resp.statusCode();
+            if (status < 200 || status >= 300) {
+                throw new AiException(providerId, classify(status), "HTTP " + status);
+            }
+            try (Stream<String> lines = resp.body()) {
+                lines.forEach(lineConsumer);
+            }
+        } catch (IOException e) {
+            throw new AiException(providerId, FailureKind.RETRYABLE, "流式调用网络错误: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AiException(providerId, FailureKind.INTERRUPTED, "流式调用被中断", e);
         }
     }
 

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>brick-bootkit-host-ai-demo</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>brick-bootkit-host-ai-demo</name>
+    <description>Host template demonstrating the optional AI module (AiGateway) inside a Brick BootKit host</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <!--
+          AI 模块自 4.0.14 起发布；在此之前请先在本地 mvn install 框架（4.0.13-SNAPSHOT），
+          或将本值改为已发布的、含 ai 模块的版本号。
+        -->
+        <brick-bootkit.version>4.0.13-SNAPSHOT</brick-bootkit.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.zqzqq</groupId>
+            <artifactId>spring-boot3-brick-bootkit-web</artifactId>
+            <version>${brick-bootkit.version}</version>
+        </dependency>
+
+        <!-- 可选 AI 能力模块：引入即自动装配 AiGateway -->
+        <dependency>
+            <groupId>com.zqzqq</groupId>
+            <artifactId>spring-boot3-brick-bootkit-ai</artifactId>
+            <version>${brick-bootkit.version}</version>
+        </dependency>
+    </dependencies>
+
+</project>

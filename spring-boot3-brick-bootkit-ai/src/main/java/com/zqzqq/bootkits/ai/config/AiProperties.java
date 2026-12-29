@@ -49,6 +49,9 @@ public class AiProperties {
     /** OpenAI 兼容 provider 配置。 */
     private OpenAiCompat openai = new OpenAiCompat();
 
+    /** Ollama provider 配置（默认关闭）。 */
+    private OllamaCompat ollama = new OllamaCompat();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -95,6 +98,14 @@ public class AiProperties {
 
     public void setOpenai(OpenAiCompat openai) {
         this.openai = openai;
+    }
+
+    public OllamaCompat getOllama() {
+        return ollama;
+    }
+
+    public void setOllama(OllamaCompat ollama) {
+        this.ollama = ollama;
     }
 
     /** 降级策略。 */
@@ -213,6 +224,51 @@ public class AiProperties {
 
         public void setEmbeddingDimension(Integer embeddingDimension) {
             this.embeddingDimension = embeddingDimension;
+        }
+    }
+
+    /**
+     * Ollama provider 配置。
+     */
+    public static class OllamaCompat {
+
+        /** 是否装配 ollama provider（默认关闭，按需开启）。 */
+        private boolean enabled = false;
+
+        private String baseUrl = "http://localhost:11434";
+        private String model = "qwen2.5";
+        private String embeddingModel = "nomic-embed-text";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public String getModel() {
+            return model;
+        }
+
+        public void setModel(String model) {
+            this.model = model;
+        }
+
+        public String getEmbeddingModel() {
+            return embeddingModel;
+        }
+
+        public void setEmbeddingModel(String embeddingModel) {
+            this.embeddingModel = embeddingModel;
         }
     }
 }

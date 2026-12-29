@@ -152,6 +152,24 @@ const classSpecs = [
     className: 'JdbcStorage',
     prefix: 'plugin.scripts.storage.jdbc',
     exclude: []
+  },
+  {
+    file: 'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/config/AiProperties.java',
+    className: 'AiProperties',
+    prefix: 'plugin.ai',
+    exclude: []
+  },
+  {
+    file: 'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/config/AiProperties.java',
+    className: 'OpenAiCompat',
+    prefix: 'plugin.ai.openai',
+    exclude: []
+  },
+  {
+    file: 'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/config/AiProperties.java',
+    className: 'OllamaCompat',
+    prefix: 'plugin.ai.ollama',
+    exclude: []
   }
 ];
 

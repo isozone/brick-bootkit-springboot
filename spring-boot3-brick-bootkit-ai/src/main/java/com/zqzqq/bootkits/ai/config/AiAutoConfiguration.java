@@ -18,11 +18,14 @@ package com.zqzqq.bootkits.ai.config;
 
 import com.zqzqq.bootkits.ai.AiGateway;
 import com.zqzqq.bootkits.ai.DefaultAiGateway;
+import com.zqzqq.bootkits.ai.observability.AiMetrics;
+import com.zqzqq.bootkits.ai.provider.ollama.OllamaProvider;
 import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleProvider;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
 import com.zqzqq.bootkits.ai.spi.AiProvider;
 import com.zqzqq.bootkits.ai.transport.HttpJsonClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,8 +35,8 @@ import org.springframework.context.annotation.Bean;
 import java.util.List;
 
 /**
- * AI 能力自动配置（M2）：装配共享传输、OpenAI provider、注册表、链解析与门面。
- * 通过 {@code plugin.ai.enabled=false} 关闭；自定义 provider bean 会自动进入注册表。
+ * AI 能力主自动配置：装配共享传输、provider（OpenAI 兼容常开、Ollama 按需）、注册表、链解析与门面。
+ * 指标/健康见 observability 包内的独立自动配置（按 classpath 条件装配）。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -58,6 +61,13 @@ public class AiAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(prefix = "plugin.ai.ollama", name = "enabled", havingValue = "true")
+    @ConditionalOnMissingBean(OllamaProvider.class)
+    public OllamaProvider ollamaProvider(AiProperties props, HttpJsonClient httpJsonClient) {
+        return new OllamaProvider(props.getOllama(), httpJsonClient);
+    }
+
+    @Bean
     @ConditionalOnMissingBean
     public ProviderRegistry aiProviderRegistry(List<AiProvider> providers) {
         return new ProviderRegistry(providers);
@@ -71,7 +81,8 @@ public class AiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
-        return new DefaultAiGateway(chainResolver, registry, props);
+    public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
+                               ObjectProvider<AiMetrics> metricsProvider) {
+        return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable());
     }
 }

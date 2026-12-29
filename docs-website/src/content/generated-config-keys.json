@@ -1,5 +1,5 @@
 {
-  "keyCount": 96,
+  "keyCount": 113,
   "keys": [
     {
       "key": "PLUGIN_DEVELOPMENT_MODE",
@@ -11,6 +11,74 @@
     },
     {
       "key": "plugin.admissionMode",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.chatChain",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.embeddingChain",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.enabled",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.failover",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.ollama",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.ollama.baseUrl",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.ollama.embeddingModel",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.ollama.enabled",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.ollama.model",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai.apiKey",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai.baseUrl",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai.embeddingDimension",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai.embeddingModel",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai.enabled",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.openai.model",
+      "group": "plugin"
+    },
+    {
+      "key": "plugin.ai.transport",
       "group": "plugin"
     },
     {
@@ -388,7 +456,7 @@
   ],
   "groups": {
     "other": 3,
-    "plugin": 31,
+    "plugin": 48,
     "plugin.configuration": 13,
     "plugin.decrypt": 3,
     "plugin.decrypt.plugins": 3,

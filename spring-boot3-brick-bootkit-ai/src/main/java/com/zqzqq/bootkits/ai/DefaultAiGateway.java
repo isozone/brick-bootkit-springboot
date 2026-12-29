@@ -24,12 +24,15 @@ import com.zqzqq.bootkits.ai.model.ChatRequest;
 import com.zqzqq.bootkits.ai.model.ChatResponse;
 import com.zqzqq.bootkits.ai.model.EmbeddingRequest;
 import com.zqzqq.bootkits.ai.model.EmbeddingResult;
+import com.zqzqq.bootkits.ai.observability.AiMetrics;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
 import com.zqzqq.bootkits.ai.spi.AiProvider;
 import com.zqzqq.bootkits.ai.spi.Capability;
 import com.zqzqq.bootkits.ai.spi.ChatModel;
+import com.zqzqq.bootkits.ai.spi.ChatStreamHandler;
 import com.zqzqq.bootkits.ai.spi.EmbeddingModel;
+import com.zqzqq.bootkits.ai.spi.StreamingChatModel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,8 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
- * 默认门面（M2）：能力感知链 + 跨 provider 降级 + `last` 粘性起始点。
- * 传输层重试在 provider/HttpJsonClient 内，这里只处理“换 provider”。
+ * 默认门面：能力感知链 + 跨 provider 降级 + last 粘性 + 流式路由 + 可选指标。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -53,12 +55,18 @@ public final class DefaultAiGateway implements AiGateway {
     private final ChainResolver chainResolver;
     private final ProviderRegistry registry;
     private final AiProperties props;
+    private final AiMetrics metrics;
     private final Map<Capability, AtomicInteger> lastIndex = new ConcurrentHashMap<>();
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
+        this(chainResolver, registry, props, null);
+    }
+
+    public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props, AiMetrics metrics) {
         this.chainResolver = chainResolver;
         this.registry = registry;
         this.props = props;
+        this.metrics = metrics;
     }
 
     @Override
@@ -77,6 +85,33 @@ public final class DefaultAiGateway implements AiGateway {
         }
         return runWithFailover(Capability.EMBEDDING, props.getEmbeddingChain(), request.providerId(),
                 provider -> ((EmbeddingModel) provider).embed(request));
+    }
+
+    @Override
+    public void chatStream(ChatRequest request, ChatStreamHandler handler) {
+        if (request == null || handler == null) {
+            throw new AiException("-", FailureKind.CLIENT, "request/handler 不能为空");
+        }
+        List<AiProvider> chain = (request.providerId() != null)
+                ? List.of(pinned(Capability.STREAMING, request.providerId()))
+                : chainResolver.order(Capability.STREAMING, props.getChatChain()).stream()
+                        .filter(p -> p instanceof StreamingChatModel).toList();
+        if (chain.isEmpty()) {
+            throw new AiException("-", FailureKind.CLIENT, "无支持 STREAMING 的 provider");
+        }
+        AiProvider provider = chain.get(0);
+        long t0 = System.currentTimeMillis();
+        try {
+            ((StreamingChatModel) provider).stream(request, handler);
+            if (metrics != null) {
+                metrics.record("STREAMING", provider.providerId(), "ok", System.currentTimeMillis() - t0);
+            }
+        } catch (AiException e) {
+            if (metrics != null) {
+                metrics.record("STREAMING", provider.providerId(), e.getKind().name(), System.currentTimeMillis() - t0);
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -115,20 +150,32 @@ public final class DefaultAiGateway implements AiGateway {
         for (int off = 0; off < size; off++) {
             int idx = (start + off) % size;
             AiProvider provider = chain.get(idx);
+            long t0 = System.nanoTime();
             try {
                 R result = call.apply(provider);
                 lastIndex.computeIfAbsent(capability, k -> new AtomicInteger(0)).set(idx);
+                record(capability, provider, "ok", t0);
                 return result;
             } catch (AiException e) {
+                record(capability, provider, e.getKind().name(), t0);
                 boolean lastCandidate = (off == size - 1);
                 if (!e.getKind().failoverable() || lastCandidate) {
                     throw e;
+                }
+                if (metrics != null) {
+                    metrics.recordFailover(capability.name());
                 }
                 log.warn("AI provider '{}' 调用失败(kind={})，降级到下一个: {}",
                         provider.providerId(), e.getKind(), e.getMessage());
             }
         }
         throw new AiException("-", FailureKind.CLIENT, "所有 provider 均失败: " + capability);
+    }
+
+    private void record(Capability capability, AiProvider provider, String outcome, long startNano) {
+        if (metrics != null) {
+            metrics.record(capability.name(), provider.providerId(), outcome, (System.nanoTime() - startNano) / 1_000_000L);
+        }
     }
 
     private AiProvider pinned(Capability capability, String pinId) {

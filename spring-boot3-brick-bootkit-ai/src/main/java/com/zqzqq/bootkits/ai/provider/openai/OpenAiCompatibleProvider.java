@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zqzqq.bootkits.ai.config.AiProperties;
 import com.zqzqq.bootkits.ai.exception.AiException;
 import com.zqzqq.bootkits.ai.exception.FailureKind;
+import com.zqzqq.bootkits.ai.model.ChatChunk;
 import com.zqzqq.bootkits.ai.model.ChatChoice;
 import com.zqzqq.bootkits.ai.model.ChatMessage;
 import com.zqzqq.bootkits.ai.model.ChatRequest;
@@ -30,10 +31,13 @@ import com.zqzqq.bootkits.ai.model.Embedding;
 import com.zqzqq.bootkits.ai.model.EmbeddingRequest;
 import com.zqzqq.bootkits.ai.model.EmbeddingResult;
 import com.zqzqq.bootkits.ai.model.Role;
+import com.zqzqq.bootkits.ai.model.ToolCall;
+import com.zqzqq.bootkits.ai.model.ToolSpec;
 import com.zqzqq.bootkits.ai.model.Usage;
 import com.zqzqq.bootkits.ai.spi.Capability;
-import com.zqzqq.bootkits.ai.spi.ChatModel;
+import com.zqzqq.bootkits.ai.spi.ChatStreamHandler;
 import com.zqzqq.bootkits.ai.spi.EmbeddingModel;
+import com.zqzqq.bootkits.ai.spi.StreamingChatModel;
 import com.zqzqq.bootkits.ai.transport.HttpJsonClient;
 
 import java.util.ArrayList;
@@ -43,13 +47,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * OpenAI 兼容 provider：同一网关同时提供对话（/chat/completions）与向量（/embeddings）。
- * 传输（超时/重试/错误分类）委托 {@link HttpJsonClient}，本类只负责 JSON 组装与解析。
+ * OpenAI 兼容 provider：对话 + 向量 + 流式 + tool-use 请求/响应透传。
+ * 传输（超时/重试/错误分类/SSE）委托 {@link HttpJsonClient}，本类只做 JSON 组装与解析。
  *
  * @author brick-bootkit
  * @since 4.1.0
  */
-public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel {
+public final class OpenAiCompatibleProvider implements StreamingChatModel, EmbeddingModel {
 
     static final String PROVIDER_ID = "openai-compat";
 
@@ -58,9 +62,7 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
     private final ObjectMapper mapper;
 
     public OpenAiCompatibleProvider(AiProperties.OpenAiCompat cfg, HttpJsonClient http) {
-        this.cfg = cfg;
-        this.http = http;
-        this.mapper = new ObjectMapper();
+        this(cfg, http, new ObjectMapper());
     }
 
     /** 便于测试注入 ObjectMapper。 */
@@ -92,7 +94,7 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
 
     @Override
     public Set<Capability> capabilities() {
-        return Set.of(Capability.CHAT, Capability.EMBEDDING);
+        return Set.of(Capability.CHAT, Capability.EMBEDDING, Capability.STREAMING, Capability.TOOL);
     }
 
     @Override
@@ -100,10 +102,40 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
         if (request == null) {
             throw new AiException(PROVIDER_ID, FailureKind.CLIENT, "request 不能为空");
         }
-        String body = writeJson(buildChatBody(request));
         String url = trimTrailingSlash(cfg.getBaseUrl()) + "/chat/completions";
-        String json = http.postJson(url, authHeaders(), body, PROVIDER_ID);
+        String json = http.postJson(url, authHeaders(), writeJson(buildChatBody(request, false)), PROVIDER_ID);
         return parseChat(json);
+    }
+
+    @Override
+    public void stream(ChatRequest request, ChatStreamHandler handler) {
+        if (request == null || handler == null) {
+            throw new AiException(PROVIDER_ID, FailureKind.CLIENT, "request/handler 不能为空");
+        }
+        String url = trimTrailingSlash(cfg.getBaseUrl()) + "/chat/completions";
+        boolean[] completed = {false};
+        try {
+            http.postSse(url, authHeaders(), writeJson(buildChatBody(request, true)), PROVIDER_ID, line -> {
+                if (line == null || !line.startsWith("data:")) {
+                    return;
+                }
+                String payload = line.substring(5).trim();
+                if (payload.isEmpty()) {
+                    return;
+                }
+                if ("[DONE]".equals(payload)) {
+                    completed[0] = true;
+                    handler.onComplete();
+                    return;
+                }
+                handler.onChunk(parseStreamChunk(payload));
+            });
+            if (!completed[0]) {
+                handler.onComplete();
+            }
+        } catch (AiException e) {
+            handler.onError(e);
+        }
     }
 
     @Override
@@ -111,22 +143,15 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
         if (request == null || request.inputs().isEmpty()) {
             throw new AiException(PROVIDER_ID, FailureKind.CLIENT, "inputs 不能为空");
         }
-        String body = writeJson(buildEmbedBody(request));
         String url = trimTrailingSlash(cfg.getBaseUrl()) + "/embeddings";
-        String json = http.postJson(url, authHeaders(), body, PROVIDER_ID);
+        String json = http.postJson(url, authHeaders(), writeJson(buildEmbedBody(request)), PROVIDER_ID);
         return parseEmbed(json);
     }
 
-    private Map<String, Object> buildChatBody(ChatRequest req) {
+    private Map<String, Object> buildChatBody(ChatRequest req, boolean stream) {
         List<Map<String, Object>> msgs = new ArrayList<>();
         for (ChatMessage m : req.messages()) {
-            Map<String, Object> mm = new LinkedHashMap<>();
-            mm.put("role", m.role() != null ? m.role().wireValue() : Role.USER.wireValue());
-            mm.put("content", m.content() == null ? "" : m.content());
-            if (m.name() != null) {
-                mm.put("name", m.name());
-            }
-            msgs.add(mm);
+            msgs.add(buildMessage(m));
         }
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("model", isBlank(req.model()) ? cfg.getModel() : req.model());
@@ -146,7 +171,59 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
         if (req.user() != null) {
             root.put("user", req.user());
         }
+        if (req.tools() != null && !req.tools().isEmpty()) {
+            root.put("tools", buildTools(req.tools()));
+        }
+        if (stream) {
+            root.put("stream", true);
+        }
         return root;
+    }
+
+    private Map<String, Object> buildMessage(ChatMessage m) {
+        Map<String, Object> mm = new LinkedHashMap<>();
+        mm.put("role", m.role() != null ? m.role().wireValue() : Role.USER.wireValue());
+        if (m.content() != null) {
+            mm.put("content", m.content());
+        }
+        if (m.name() != null) {
+            mm.put("name", m.name());
+        }
+        if (m.toolCallId() != null) {
+            mm.put("tool_call_id", m.toolCallId());
+        }
+        if (m.toolCalls() != null && !m.toolCalls().isEmpty()) {
+            List<Map<String, Object>> tcs = new ArrayList<>();
+            for (ToolCall tc : m.toolCalls()) {
+                Map<String, Object> fn = new LinkedHashMap<>();
+                fn.put("name", tc.name());
+                fn.put("arguments", tc.arguments());
+                Map<String, Object> one = new LinkedHashMap<>();
+                one.put("id", tc.id());
+                one.put("type", "function");
+                one.put("function", fn);
+                tcs.add(one);
+            }
+            mm.put("tool_calls", tcs);
+        }
+        return mm;
+    }
+
+    private List<Map<String, Object>> buildTools(List<ToolSpec> tools) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ToolSpec t : tools) {
+            Map<String, Object> fn = new LinkedHashMap<>();
+            fn.put("name", t.name());
+            fn.put("description", t.description());
+            if (t.parametersSchema() != null) {
+                fn.put("parameters", t.parametersSchema());
+            }
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("type", "function");
+            one.put("function", fn);
+            out.add(one);
+        }
+        return out;
     }
 
     private Map<String, Object> buildEmbedBody(EmbeddingRequest req) {
@@ -167,22 +244,48 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
             JsonNode root = mapper.readTree(json);
             List<ChatChoice> choices = new ArrayList<>();
             for (JsonNode c : root.path("choices")) {
-                JsonNode msg = c.path("message");
-                Role role = Role.fromWire(msg.path("role").asText("assistant"));
-                String content = msg.path("content").asText("");
-                String name = msg.hasNonNull("name") ? msg.get("name").asText() : null;
-                String finish = c.hasNonNull("finish_reason") ? c.get("finish_reason").asText() : null;
-                choices.add(new ChatChoice(c.path("index").asInt(0), new ChatMessage(role, content, name), finish));
+                choices.add(new ChatChoice(c.path("index").asInt(0), parseMessage(c.path("message")),
+                        c.hasNonNull("finish_reason") ? c.get("finish_reason").asText() : null));
             }
             JsonNode u = root.path("usage");
             Usage usage = u.isMissingNode() ? null : new Usage(
-                    u.path("prompt_tokens").asInt(0),
-                    u.path("completion_tokens").asInt(0),
-                    u.path("total_tokens").asInt(0));
-            return new ChatResponse(text(root, "id"), text(root, "model"),
-                    root.path("created").asLong(0L), choices, usage);
+                    u.path("prompt_tokens").asInt(0), u.path("completion_tokens").asInt(0), u.path("total_tokens").asInt(0));
+            return new ChatResponse(text(root, "id"), text(root, "model"), root.path("created").asLong(0L), choices, usage);
         } catch (JsonProcessingException e) {
             throw new AiException(PROVIDER_ID, FailureKind.PARSE, "解析对话响应失败", e);
+        }
+    }
+
+    private ChatMessage parseMessage(JsonNode msg) {
+        Role role = Role.fromWire(msg.path("role").asText("assistant"));
+        String content = msg.hasNonNull("content") ? msg.get("content").asText() : null;
+        String name = msg.hasNonNull("name") ? msg.get("name").asText() : null;
+        List<ToolCall> toolCalls = null;
+        JsonNode tcs = msg.path("tool_calls");
+        if (tcs.isArray() && tcs.size() > 0) {
+            toolCalls = new ArrayList<>();
+            for (JsonNode t : tcs) {
+                JsonNode fn = t.path("function");
+                toolCalls.add(new ToolCall(t.path("id").asText(null), fn.path("name").asText(null),
+                        fn.path("arguments").asText(null)));
+            }
+        }
+        return new ChatMessage(role, content, name, toolCalls, null);
+    }
+
+    private ChatChunk parseStreamChunk(String payload) {
+        try {
+            JsonNode root = mapper.readTree(payload);
+            JsonNode ch = root.path("choices").path(0);
+            JsonNode delta = ch.path("delta");
+            String content = delta.path("content").asText("");
+            String finish = ch.hasNonNull("finish_reason") ? ch.get("finish_reason").asText() : null;
+            if (finish != null) {
+                return new ChatChunk(content.isEmpty() ? null : content, finish, true);
+            }
+            return ChatChunk.delta(content);
+        } catch (JsonProcessingException e) {
+            throw new AiException(PROVIDER_ID, FailureKind.PARSE, "解析流式块失败", e);
         }
     }
 
@@ -199,8 +302,8 @@ public final class OpenAiCompatibleProvider implements ChatModel, EmbeddingModel
                 embeddings.add(new Embedding(d.path("index").asInt(embeddings.size()), arr));
             }
             JsonNode u = root.path("usage");
-            Usage usage = u.isMissingNode() ? null : new Usage(
-                    u.path("prompt_tokens").asInt(0), 0, u.path("total_tokens").asInt(0));
+            Usage usage = u.isMissingNode() ? null
+                    : new Usage(u.path("prompt_tokens").asInt(0), 0, u.path("total_tokens").asInt(0));
             return new EmbeddingResult(text(root, "model"), embeddings, usage);
         } catch (JsonProcessingException e) {
             throw new AiException(PROVIDER_ID, FailureKind.PARSE, "解析向量响应失败", e);

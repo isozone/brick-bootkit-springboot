@@ -41,6 +41,18 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
+        <!-- 可观测性：Micrometer 指标 + Actuator 健康（provided/optional，缺失时优雅降级） -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-actuator</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!-- 配置元数据（IDE 提示 plugin.ai.*），不进入运行时依赖 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

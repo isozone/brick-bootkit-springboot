@@ -17,6 +17,7 @@
 package com.zqzqq.bootkits.ai.config;
 
 import com.zqzqq.bootkits.ai.AiGateway;
+import com.zqzqq.bootkits.ai.provider.ollama.OllamaProvider;
 import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleProvider;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
@@ -33,14 +34,23 @@ class AiAutoConfigurationTest {
             .withConfiguration(AutoConfigurations.of(AiAutoConfiguration.class));
 
     @Test
-    void enabledByDefaultWiresEverything() {
+    void enabledByDefaultWiresOpenaiOnly() {
         runner.withPropertyValues("plugin.ai.openai.api-key=sk-x").run(ctx -> {
             assertThat(ctx).hasSingleBean(AiGateway.class);
             assertThat(ctx).hasSingleBean(OpenAiCompatibleProvider.class);
+            assertThat(ctx).doesNotHaveBean(OllamaProvider.class);
             assertThat(ctx).hasSingleBean(HttpJsonClient.class);
             assertThat(ctx).hasSingleBean(ProviderRegistry.class);
             assertThat(ctx).hasSingleBean(ChainResolver.class);
             assertThat(ctx.getBean(ProviderRegistry.class).size()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void ollamaEnabledRegistersSecondProvider() {
+        runner.withPropertyValues("plugin.ai.openai.api-key=sk-x", "plugin.ai.ollama.enabled=true").run(ctx -> {
+            assertThat(ctx).hasSingleBean(OllamaProvider.class);
+            assertThat(ctx.getBean(ProviderRegistry.class).size()).isEqualTo(2);
         });
     }
 

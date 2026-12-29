@@ -1,0 +1,23 @@
+server:
+  port: 8080
+
+plugin:
+  enable: true
+  runMode: dev
+  pluginPath:
+    - ./plugins
+  web:
+    enabled: true
+    enable-ui: true
+  # 可选 AI 能力：api-key 建议用环境变量注入，例如 ${OPENAI_API_KEY}
+  ai:
+    enabled: true
+    chat-chain:
+      - openai-compat
+    embedding-chain:
+      - openai-compat
+    openai:
+      base-url: https://api.openai.com/v1
+      api-key: ${OPENAI_API_KEY:}
+      model: gpt-4o-mini
+      embedding-model: text-embedding-3-small
