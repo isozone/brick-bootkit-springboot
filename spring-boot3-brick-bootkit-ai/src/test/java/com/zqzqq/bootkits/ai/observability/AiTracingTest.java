@@ -46,4 +46,11 @@ class AiTracingTest {
         assertEquals(7, result);
         assertEquals(1, ran.get());
     }
+
+    @Test
+    void observeWithTraceparentReturnsBody() {
+        int result = new AiTracing(io.micrometer.observation.ObservationRegistry.create())
+                .observe("mcp.request", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01", () -> 9);
+        assertEquals(9, result);
+    }
 }

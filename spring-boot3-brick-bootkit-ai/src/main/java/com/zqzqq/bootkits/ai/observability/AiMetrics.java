@@ -59,4 +59,27 @@ public final class AiMetrics {
                 .register(registry)
                 .increment();
     }
+
+    /** token 用量记账：按 provider/model 累计 prompt/completion/total。 */
+    public void recordUsage(String provider, String model, int promptTokens, int completionTokens, int totalTokens) {
+        if (registry == null) {
+            return;
+        }
+        countTokens(provider, model, "prompt", promptTokens);
+        countTokens(provider, model, "completion", completionTokens);
+        countTokens(provider, model, "total", totalTokens);
+    }
+
+    private void countTokens(String provider, String model, String type, int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        Counter.builder("brick.ai.tokens")
+                .description("token 用量")
+                .tag("provider", provider)
+                .tag("model", model == null ? "unknown" : model)
+                .tag("type", type)
+                .register(registry)
+                .increment(amount);
+    }
 }

@@ -41,5 +41,15 @@ class AiMetricsTest {
         AiMetrics metrics = new AiMetrics(null);
         metrics.record("CHAT", "p", "ok", 5);
         metrics.recordFailover("CHAT");
+        metrics.recordUsage("p", "m", 5, 2, 7);
+    }
+
+    @Test
+    void recordsTokenUsage() {
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry reg =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        new AiMetrics(reg).recordUsage("openai-compat", "gpt-4o-mini", 5, 2, 7);
+        assertEquals(5.0, reg.get("brick.ai.tokens").tag("type", "prompt").counter().count());
+        assertEquals(7.0, reg.get("brick.ai.tokens").tag("type", "total").counter().count());
     }
 }

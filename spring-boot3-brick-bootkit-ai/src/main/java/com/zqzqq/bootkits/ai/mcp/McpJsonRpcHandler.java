@@ -50,6 +50,12 @@ public final class McpJsonRpcHandler {
     private final McpResourceProvider resources;
     private final ObjectMapper mapper;
     private final int pageSize;
+    private final Set<String> subscriptions = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** 已订阅的资源 URI（供服务端决定向谁推送 resources/updated）。 */
+    public Set<String> subscriptions() {
+        return subscriptions;
+    }
 
     public McpJsonRpcHandler(McpToolServer server) {
         this(server, McpResourceProvider.empty(), new ObjectMapper(), DEFAULT_PAGE_SIZE);
@@ -98,7 +104,22 @@ public final class McpJsonRpcHandler {
                 result = read;
             }
             case "prompts/list" -> result = Map.of("prompts", List.of());
-            case "resources/subscribe", "resources/unsubscribe", "logging/setLevel" -> result = Map.of();
+            case "completion/complete" -> result = Map.of("completion", Map.of("text", ""));
+            case "resources/subscribe" -> {
+                String uri = params.path("uri").asText(null);
+                if (uri != null) {
+                    subscriptions.add(uri);
+                }
+                result = Map.of();
+            }
+            case "resources/unsubscribe" -> {
+                String uri = params.path("uri").asText(null);
+                if (uri != null) {
+                    subscriptions.remove(uri);
+                }
+                result = Map.of();
+            }
+            case "logging/setLevel" -> result = Map.of();
             case "notifications/initialized", "notifications/cancelled", "notifications/progress" -> {
                 return null;
             }
@@ -120,6 +141,15 @@ public final class McpJsonRpcHandler {
         Map<String, Object> note = new LinkedHashMap<>();
         note.put("jsonrpc", "2.0");
         note.put("method", "notifications/tools/list_changed");
+        return write(note);
+    }
+
+    /** 生成 notifications/resources/updated 行。 */
+    public String resourceUpdatedNotification(String uri) {
+        Map<String, Object> note = new LinkedHashMap<>();
+        note.put("jsonrpc", "2.0");
+        note.put("method", "notifications/resources/updated");
+        note.put("params", Map.of("uri", uri));
         return write(note);
     }
 

@@ -127,5 +127,20 @@ class McpJsonRpcHandlerProtocolTest {
         McpJsonRpcHandler h = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
         String resp = h.handle("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/subscribe\",\"params\":{\"uri\":\"file:///a\"}}");
         assertTrue(om.readTree(resp).has("result"));
+        assertTrue(h.subscriptions().contains("file:///a"));
+    }
+
+    @Test
+    void completionCompleteReturnsEmpty() throws Exception {
+        McpJsonRpcHandler h = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
+        String resp = h.handle("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"completion/complete\","
+                + "\"params\":{\"ref\":{\"type\":\"ref/prompt\",\"name\":\"x\"},\"argument\":{\"name\":\"a\",\"text\":\"b\"}}}");
+        assertTrue(om.readTree(resp).path("result").path("completion").has("text"));
+    }
+
+    @Test
+    void resourceUpdatedNotification() {
+        McpJsonRpcHandler h = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
+        assertTrue(h.resourceUpdatedNotification("file:///a").contains("notifications/resources/updated"));
     }
 }

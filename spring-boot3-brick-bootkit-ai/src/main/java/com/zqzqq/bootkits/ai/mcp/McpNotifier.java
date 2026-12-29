@@ -36,4 +36,9 @@ public final class McpNotifier {
     public void notifyToolsChanged() {
         sessions.broadcast(handler.toolsListChangedNotification());
     }
+
+    /** 推送 notifications/resources/updated（资源变化时）。 */
+    public void notifyResourceUpdated(String uri) {
+        sessions.broadcast(handler.resourceUpdatedNotification(uri));
+    }
 }

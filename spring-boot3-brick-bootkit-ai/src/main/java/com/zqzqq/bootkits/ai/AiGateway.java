@@ -39,6 +39,16 @@ public interface AiGateway {
     EmbeddingResult embed(EmbeddingRequest request);
 
     /**
+     * 结构化输出：强制 JSON 模式，把模型回复反序列化为 {@code type}（校验失败抛 AiException(PARSE)）。
+     *
+     * @param request 请求（responseFormat 会被覆盖为 json_object）
+     * @param type    目标类型
+     * @param <T>     目标类型
+     * @return 反序列化结果
+     */
+    <T> T chatStructured(ChatRequest request, Class<T> type);
+
+    /**
      * 流式对话。回调在调用线程同步触发；无支持 STREAMING 的 provider 时抛 {@code AiException}。
      */
     void chatStream(ChatRequest request, ChatStreamHandler handler);

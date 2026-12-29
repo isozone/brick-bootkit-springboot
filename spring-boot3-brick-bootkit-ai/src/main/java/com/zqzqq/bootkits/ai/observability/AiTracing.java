@@ -53,6 +53,10 @@ public final class AiTracing {
                 .lowCardinalityKeyValue("capability", capability);
         if (traceparent != null && !traceparent.isBlank()) {
             observation.highCardinalityKeyValue("traceparent", traceparent);
+            W3cTraceParent.parse(traceparent).ifPresent(tp -> {
+                observation.lowCardinalityKeyValue("traceId", tp.traceId());
+                observation.lowCardinalityKeyValue("spanId", tp.spanId());
+            });
         }
         return observation.observe(body);
     }

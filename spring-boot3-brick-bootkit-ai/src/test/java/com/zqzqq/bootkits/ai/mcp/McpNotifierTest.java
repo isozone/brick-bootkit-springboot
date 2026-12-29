@@ -36,4 +36,15 @@ class McpNotifierTest {
         new McpNotifier(handler, registry).notifyToolsChanged();
         assertTrue(received.get(0).contains("notifications/tools/list_changed"));
     }
+
+    @Test
+    void broadcastsResourceUpdated() {
+        McpSessionRegistry registry = new McpSessionRegistry();
+        List<String> received = new ArrayList<>();
+        registry.addSink(registry.newSession(), received::add);
+        McpJsonRpcHandler handler = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
+        new McpNotifier(handler, registry).notifyResourceUpdated("file:///a");
+        assertTrue(received.get(0).contains("notifications/resources/updated"));
+        assertTrue(received.get(0).contains("file:///a"));
+    }
 }
