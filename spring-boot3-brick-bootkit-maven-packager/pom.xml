@@ -16,14 +16,14 @@
     </description>
     <url>https://github.com/v18268185209/brick-bootkit-springboot.git</url>
     <artifactId>spring-boot3-brick-bootkit-maven-packager</artifactId>
-    <packaging>jar</packaging>
+    <packaging>maven-plugin</packaging>
 
     <properties>
         <maven-plugin-api.version>3.8.4</maven-plugin-api.version>
         <maven-plugin-annotations.version>3.6.2</maven-plugin-annotations.version>
         <maven-common-artifact-filters.version>3.2.0</maven-common-artifact-filters.version>
         <commons-compress.version>1.21</commons-compress.version>
-        <maven-plugin-plugin.version>3.6.0</maven-plugin-plugin.version>
+        <maven-plugin-plugin.version>3.13.1</maven-plugin-plugin.version>
     </properties>
 
     <dependencies>
@@ -72,10 +72,27 @@
 
     <build>
         <plugins>
+            <!--
+              以 maven-plugin 打包：plugin.xml 由 maven-plugin-plugin 依据 @Mojo 注解在构建期自动生成，
+              版本始终跟随 ${project.version}，从根上避免手写描述符与构件版本不一致导致的构建/加载错误。
+              goalPrefix 显式固定，保持既有命令行前缀不变。
+            -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-plugin-plugin</artifactId>
                 <version>${maven-plugin-plugin.version}</version>
+                <configuration>
+                    <goalPrefix>spring-boot3-brick-bootkit-packager</goalPrefix>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>generated-helpmojo</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>helpmojo</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
