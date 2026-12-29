@@ -25,18 +25,28 @@ package com.zqzqq.bootkits.ai.exception;
 public class AiException extends RuntimeException {
 
     private final transient String providerId;
+    private final transient FailureKind kind;
 
     public AiException(String providerId, String message) {
-        super("[" + providerId + "] " + message);
-        this.providerId = providerId;
+        this(providerId, FailureKind.CLIENT, message, null);
     }
 
-    public AiException(String providerId, String message, Throwable cause) {
+    public AiException(String providerId, FailureKind kind, String message) {
+        this(providerId, kind, message, null);
+    }
+
+    public AiException(String providerId, FailureKind kind, String message, Throwable cause) {
         super("[" + providerId + "] " + message, cause);
         this.providerId = providerId;
+        this.kind = kind;
     }
 
     public String getProviderId() {
         return providerId;
+    }
+
+    /** 失败分类，供门面判定是否重试/降级。 */
+    public FailureKind getKind() {
+        return kind;
     }
 }

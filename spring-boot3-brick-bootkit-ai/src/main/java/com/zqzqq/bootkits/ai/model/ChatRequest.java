@@ -20,19 +20,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 一次对话请求。字段为 null 时由 {@code AiGateway}/{@code AiProperties} 兜底默认值。
+ * 一次对话请求。字段为 null 时由 provider 兜底默认值。
  *
- * @param model       模型名
- * @param messages    消息列表
+ * @param providerId 指定 provider（可选；为空按链路由，指定则单次定向、不降级）
+ * @param model      模型名
+ * @param messages   消息列表
  * @param temperature 采样温度
- * @param maxTokens   最大生成 token
- * @param topP        核采样
- * @param stop        停止序列
- * @param user        终端用户标识（可选）
+ * @param maxTokens  最大生成 token
+ * @param topP       核采样
+ * @param stop       停止序列
+ * @param user       终端用户标识（可选）
  * @author brick-bootkit
  * @since 4.1.0
  */
-public record ChatRequest(String model, List<ChatMessage> messages, Double temperature,
+public record ChatRequest(String providerId, String model, List<ChatMessage> messages, Double temperature,
                           Integer maxTokens, Double topP, List<String> stop, String user) {
 
     public ChatRequest {
@@ -47,6 +48,7 @@ public record ChatRequest(String model, List<ChatMessage> messages, Double tempe
     /** ChatRequest 构造器。 */
     public static final class Builder {
 
+        private String providerId;
         private String model;
         private final List<ChatMessage> messages = new ArrayList<>();
         private Double temperature;
@@ -54,6 +56,11 @@ public record ChatRequest(String model, List<ChatMessage> messages, Double tempe
         private Double topP;
         private List<String> stop;
         private String user;
+
+        public Builder providerId(String p) {
+            this.providerId = p;
+            return this;
+        }
 
         public Builder model(String m) {
             this.model = m;
@@ -106,7 +113,7 @@ public record ChatRequest(String model, List<ChatMessage> messages, Double tempe
         }
 
         public ChatRequest build() {
-            return new ChatRequest(model, messages, temperature, maxTokens, topP, stop, user);
+            return new ChatRequest(providerId, model, messages, temperature, maxTokens, topP, stop, user);
         }
     }
 }

@@ -19,9 +19,11 @@ package com.zqzqq.bootkits.ai.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * {@code plugin.ai.*} 配置。
+ * {@code plugin.ai.*} 配置（M2）：能力链 + 两层韧性 + 各 provider 参数。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -29,29 +31,20 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "plugin.ai")
 public class AiProperties {
 
-    /** 是否启用 AI 能力总开关。 */
+    /** AI 能力总开关。 */
     private boolean enabled = true;
 
-    /** 选用的 provider 标识。 */
-    private String provider = "openai-compat";
+    /** 对话 provider 链（按优先级）；空=自动发现所有支持 CHAT 的 provider。 */
+    private List<String> chatChain = new ArrayList<>();
 
-    /** 默认模型，请求未显式指定时使用。 */
-    private String model = "gpt-4o-mini";
+    /** 向量 provider 链；空=自动发现所有支持 EMBEDDING 的 provider。 */
+    private List<String> embeddingChain = new ArrayList<>();
 
-    /** 全局默认温度，请求未指定时使用；null 表示不下发。 */
-    private Double temperature;
+    /** 跨 provider 降级策略。 */
+    private Failover failover = new Failover();
 
-    /** 全局默认最大 token，请求未指定时使用；null 表示不下发。 */
-    private Integer maxTokens;
-
-    /** 单次 HTTP 请求超时。 */
-    private Duration timeout = Duration.ofSeconds(30);
-
-    /** 可重试错误（429/5xx/网络异常）的最大重试次数（不含首次）。 */
-    private int maxRetries = 2;
-
-    /** 主 provider 不可用时的降级 provider；空表示不降级。 */
-    private String fallbackProvider;
+    /** 传输层超时/重试。 */
+    private Transport transport = new Transport();
 
     /** OpenAI 兼容 provider 配置。 */
     private OpenAiCompat openai = new OpenAiCompat();
@@ -64,60 +57,36 @@ public class AiProperties {
         this.enabled = enabled;
     }
 
-    public String getProvider() {
-        return provider;
+    public List<String> getChatChain() {
+        return chatChain;
     }
 
-    public void setProvider(String provider) {
-        this.provider = provider;
+    public void setChatChain(List<String> chatChain) {
+        this.chatChain = chatChain;
     }
 
-    public String getModel() {
-        return model;
+    public List<String> getEmbeddingChain() {
+        return embeddingChain;
     }
 
-    public void setModel(String model) {
-        this.model = model;
+    public void setEmbeddingChain(List<String> embeddingChain) {
+        this.embeddingChain = embeddingChain;
     }
 
-    public Double getTemperature() {
-        return temperature;
+    public Failover getFailover() {
+        return failover;
     }
 
-    public void setTemperature(Double temperature) {
-        this.temperature = temperature;
+    public void setFailover(Failover failover) {
+        this.failover = failover;
     }
 
-    public Integer getMaxTokens() {
-        return maxTokens;
+    public Transport getTransport() {
+        return transport;
     }
 
-    public void setMaxTokens(Integer maxTokens) {
-        this.maxTokens = maxTokens;
-    }
-
-    public Duration getTimeout() {
-        return timeout;
-    }
-
-    public void setTimeout(Duration timeout) {
-        this.timeout = timeout;
-    }
-
-    public int getMaxRetries() {
-        return maxRetries;
-    }
-
-    public void setMaxRetries(int maxRetries) {
-        this.maxRetries = maxRetries;
-    }
-
-    public String getFallbackProvider() {
-        return fallbackProvider;
-    }
-
-    public void setFallbackProvider(String fallbackProvider) {
-        this.fallbackProvider = fallbackProvider;
+    public void setTransport(Transport transport) {
+        this.transport = transport;
     }
 
     public OpenAiCompat getOpenai() {
@@ -128,19 +97,75 @@ public class AiProperties {
         this.openai = openai;
     }
 
+    /** 降级策略。 */
+    public enum FailoverStrategy {
+        /** 固定优先链首。 */
+        FIRST,
+        /** 粘性：优先用上次成功的 provider（默认）。 */
+        LAST
+    }
+
     /**
-     * OpenAI 兼容 provider 的配置。
+     * 跨 provider 降级配置。
+     */
+    public static class Failover {
+        private FailoverStrategy strategy = FailoverStrategy.LAST;
+
+        public FailoverStrategy getStrategy() {
+            return strategy;
+        }
+
+        public void setStrategy(FailoverStrategy strategy) {
+            this.strategy = strategy;
+        }
+    }
+
+    /**
+     * 传输层配置。
+     */
+    public static class Transport {
+        private Duration timeout = Duration.ofSeconds(30);
+        private int maxRetries = 2;
+
+        public Duration getTimeout() {
+            return timeout;
+        }
+
+        public void setTimeout(Duration timeout) {
+            this.timeout = timeout;
+        }
+
+        public int getMaxRetries() {
+            return maxRetries;
+        }
+
+        public void setMaxRetries(int maxRetries) {
+            this.maxRetries = maxRetries;
+        }
+    }
+
+    /**
+     * OpenAI 兼容 provider 配置（对话 + 向量）。
      */
     public static class OpenAiCompat {
 
         /** 是否装配 OpenAI 兼容 provider。 */
         private boolean enabled = true;
 
-        /** 形如 https://api.openai.com/v1 的基础地址。 */
+        /** 形如 https://api.openai.com/v1 的基础地址（任何 OpenAI 兼容网关均可）。 */
         private String baseUrl = "https://api.openai.com/v1";
 
         /** API Key，建议由环境变量/外部密钥注入，不入库、不打日志。 */
         private String apiKey;
+
+        /** 默认对话模型。 */
+        private String model = "gpt-4o-mini";
+
+        /** 默认向量模型。 */
+        private String embeddingModel = "text-embedding-3-small";
+
+        /** 向量维度（写入请求 dimensions 并用于向量库一致性校验）；null 表示不下发。 */
+        private Integer embeddingDimension = 1536;
 
         public boolean isEnabled() {
             return enabled;
@@ -164,6 +189,30 @@ public class AiProperties {
 
         public void setApiKey(String apiKey) {
             this.apiKey = apiKey;
+        }
+
+        public String getModel() {
+            return model;
+        }
+
+        public void setModel(String model) {
+            this.model = model;
+        }
+
+        public String getEmbeddingModel() {
+            return embeddingModel;
+        }
+
+        public void setEmbeddingModel(String embeddingModel) {
+            this.embeddingModel = embeddingModel;
+        }
+
+        public Integer getEmbeddingDimension() {
+            return embeddingDimension;
+        }
+
+        public void setEmbeddingDimension(Integer embeddingDimension) {
+            this.embeddingDimension = embeddingDimension;
         }
     }
 }

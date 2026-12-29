@@ -16,12 +16,13 @@
 
 package com.zqzqq.bootkits.ai.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zqzqq.bootkits.ai.AiGateway;
 import com.zqzqq.bootkits.ai.DefaultAiGateway;
-import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleChatProvider;
-import com.zqzqq.bootkits.ai.spi.AiChatProvider;
-import org.springframework.beans.factory.ObjectProvider;
+import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleProvider;
+import com.zqzqq.bootkits.ai.registry.ChainResolver;
+import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
+import com.zqzqq.bootkits.ai.spi.AiProvider;
+import com.zqzqq.bootkits.ai.transport.HttpJsonClient;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -31,8 +32,8 @@ import org.springframework.context.annotation.Bean;
 import java.util.List;
 
 /**
- * AI 能力自动配置：引入本模块即装配 {@link AiGateway} 与默认 provider。
- * 通过 {@code plugin.ai.enabled=false} 关闭；provider 可被自定义 bean 替换/追加。
+ * AI 能力自动配置（M2）：装配共享传输、OpenAI provider、注册表、链解析与门面。
+ * 通过 {@code plugin.ai.enabled=false} 关闭；自定义 provider bean 会自动进入注册表。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -43,18 +44,34 @@ import java.util.List;
 public class AiAutoConfiguration {
 
     @Bean
+    @ConditionalOnMissingBean
+    public HttpJsonClient aiHttpJsonClient(AiProperties props) {
+        AiProperties.Transport t = props.getTransport();
+        return new HttpJsonClient(t.getTimeout(), t.getMaxRetries());
+    }
+
+    @Bean
     @ConditionalOnProperty(prefix = "plugin.ai.openai", name = "enabled", havingValue = "true", matchIfMissing = true)
-    @ConditionalOnMissingBean(OpenAiCompatibleChatProvider.class)
-    public OpenAiCompatibleChatProvider openAiCompatibleChatProvider(AiProperties props,
-                                                                     ObjectProvider<ObjectMapper> objectMapperProvider) {
-        return new OpenAiCompatibleChatProvider(
-                props.getOpenai(), props.getTimeout(), props.getMaxRetries(),
-                objectMapperProvider.getIfAvailable(ObjectMapper::new));
+    @ConditionalOnMissingBean(OpenAiCompatibleProvider.class)
+    public OpenAiCompatibleProvider openAiCompatibleProvider(AiProperties props, HttpJsonClient httpJsonClient) {
+        return new OpenAiCompatibleProvider(props.getOpenai(), httpJsonClient);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public AiGateway aiGateway(List<AiChatProvider> providers, AiProperties props) {
-        return new DefaultAiGateway(providers, props);
+    public ProviderRegistry aiProviderRegistry(List<AiProvider> providers) {
+        return new ProviderRegistry(providers);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public ChainResolver aiChainResolver(ProviderRegistry registry) {
+        return new ChainResolver(registry);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
+        return new DefaultAiGateway(chainResolver, registry, props);
     }
 }

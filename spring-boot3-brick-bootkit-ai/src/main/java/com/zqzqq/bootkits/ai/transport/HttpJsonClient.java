@@ -1,0 +1,133 @@
+/**
+ * Copyright 2019-Present starBlues and the brick-bootkit contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.zqzqq.bootkits.ai.transport;
+
+import com.zqzqq.bootkits.ai.exception.AiException;
+import com.zqzqq.bootkits.ai.exception.FailureKind;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * 共享 JSON over HTTP 传输层：连接池、超时、按 {@link FailureKind} 分类、退避+jitter 重试。
+ * 使用 JDK17 内置 {@link HttpClient}，无第三方 HTTP 依赖。跨 provider 降级由门面负责，此处只做同 provider 重试。
+ *
+ * @author brick-bootkit
+ * @since 4.1.0
+ */
+public final class HttpJsonClient {
+
+    private static final int MAX_BODY_LOG = 500;
+
+    private final HttpClient http;
+    private final Duration timeout;
+    private final int maxRetries;
+
+    public HttpJsonClient(Duration timeout, int maxRetries) {
+        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), timeout, maxRetries);
+    }
+
+    /** 便于测试注入 HttpClient。 */
+    public HttpJsonClient(HttpClient http, Duration timeout, int maxRetries) {
+        this.http = http;
+        this.timeout = timeout == null ? Duration.ofSeconds(30) : timeout;
+        this.maxRetries = Math.max(0, maxRetries);
+    }
+
+    /**
+     * 发送 JSON POST，成功返回响应体字符串；失败抛 {@link AiException}（带 {@link FailureKind}）。
+     */
+    public String postJson(String url, Map<String, String> headers, String jsonBody, String providerId) {
+        int attempt = 0;
+        while (true) {
+            try {
+                HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                        .timeout(timeout)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+                if (headers != null) {
+                    headers.forEach(builder::header);
+                }
+                HttpResponse<String> resp = http.send(builder.build(),
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                int status = resp.statusCode();
+                if (status >= 200 && status < 300) {
+                    return resp.body();
+                }
+                FailureKind kind = classify(status);
+                if (kind.retryable() && attempt < maxRetries) {
+                    attempt++;
+                    sleepQuietly(backoff(attempt));
+                    continue;
+                }
+                throw new AiException(providerId, kind,
+                        "HTTP " + status + ", body=" + truncate(resp.body()));
+            } catch (IOException e) {
+                if (attempt < maxRetries) {
+                    attempt++;
+                    sleepQuietly(backoff(attempt));
+                    continue;
+                }
+                throw new AiException(providerId, FailureKind.RETRYABLE, "网络错误: " + e.getMessage(), e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AiException(providerId, FailureKind.INTERRUPTED, "调用被中断", e);
+            }
+        }
+    }
+
+    /** 按 HTTP 状态码分类失败。 */
+    public static FailureKind classify(int status) {
+        if (status == 401 || status == 403) {
+            return FailureKind.AUTH;
+        }
+        if (status == 408 || status == 409 || status == 425 || status == 429 || status >= 500) {
+            return FailureKind.RETRYABLE;
+        }
+        return FailureKind.CLIENT;
+    }
+
+    private static long backoff(int attempt) {
+        long base = Math.min(1000L, 200L * attempt);
+        return base + ThreadLocalRandom.current().nextLong(50L);
+    }
+
+    private static void sleepQuietly(long ms) {
+        if (ms <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static String truncate(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= MAX_BODY_LOG ? s : s.substring(0, MAX_BODY_LOG) + "...";
+    }
+}

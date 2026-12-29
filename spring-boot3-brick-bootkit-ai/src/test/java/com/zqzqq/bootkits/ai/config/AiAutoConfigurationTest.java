@@ -17,7 +17,10 @@
 package com.zqzqq.bootkits.ai.config;
 
 import com.zqzqq.bootkits.ai.AiGateway;
-import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleChatProvider;
+import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleProvider;
+import com.zqzqq.bootkits.ai.registry.ChainResolver;
+import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
+import com.zqzqq.bootkits.ai.transport.HttpJsonClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -30,25 +33,29 @@ class AiAutoConfigurationTest {
             .withConfiguration(AutoConfigurations.of(AiAutoConfiguration.class));
 
     @Test
-    void enabledByDefaultRegistersGatewayAndProvider() {
+    void enabledByDefaultWiresEverything() {
         runner.withPropertyValues("plugin.ai.openai.api-key=sk-x").run(ctx -> {
             assertThat(ctx).hasSingleBean(AiGateway.class);
-            assertThat(ctx).hasSingleBean(OpenAiCompatibleChatProvider.class);
-            assertThat(ctx).hasSingleBean(AiProperties.class);
+            assertThat(ctx).hasSingleBean(OpenAiCompatibleProvider.class);
+            assertThat(ctx).hasSingleBean(HttpJsonClient.class);
+            assertThat(ctx).hasSingleBean(ProviderRegistry.class);
+            assertThat(ctx).hasSingleBean(ChainResolver.class);
+            assertThat(ctx.getBean(ProviderRegistry.class).size()).isEqualTo(1);
         });
     }
 
     @Test
-    void disabledRegistersNothing() {
+    void disabledWiresNothing() {
         runner.withPropertyValues("plugin.ai.enabled=false")
                 .run(ctx -> assertThat(ctx).doesNotHaveBean(AiGateway.class));
     }
 
     @Test
-    void openaiDisabledNoProviderButGatewayRemains() {
+    void openaiDisabledRemovesProviderButKeepsGateway() {
         runner.withPropertyValues("plugin.ai.openai.enabled=false").run(ctx -> {
             assertThat(ctx).hasSingleBean(AiGateway.class);
-            assertThat(ctx).doesNotHaveBean(OpenAiCompatibleChatProvider.class);
+            assertThat(ctx).doesNotHaveBean(OpenAiCompatibleProvider.class);
+            assertThat(ctx.getBean(ProviderRegistry.class).size()).isZero();
         });
     }
 }

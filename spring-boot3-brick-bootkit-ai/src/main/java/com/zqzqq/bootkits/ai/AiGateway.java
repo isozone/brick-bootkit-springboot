@@ -20,33 +20,36 @@ import com.zqzqq.bootkits.ai.model.AiProviderInfo;
 import com.zqzqq.bootkits.ai.model.ChatMessage;
 import com.zqzqq.bootkits.ai.model.ChatRequest;
 import com.zqzqq.bootkits.ai.model.ChatResponse;
+import com.zqzqq.bootkits.ai.model.EmbeddingRequest;
+import com.zqzqq.bootkits.ai.model.EmbeddingResult;
 
 /**
- * 统一模型调用门面，宿主/插件注入此接口即可调用模型，屏蔽 provider 差异。
+ * 统一模型调用门面（M2）：对话 + 向量，屏蔽 provider 差异，内置按能力路由与跨 provider 降级。
  *
  * @author brick-bootkit
  * @since 4.1.0
  */
 public interface AiGateway {
 
-    /**
-     * 显式请求入口。
-     *
-     * @param request 对话请求
-     * @return 对话响应
-     */
+    /** 对话。 */
     ChatResponse chat(ChatRequest request);
 
-    /**
-     * 便捷单轮 user 文本调用，套用默认 model/provider。
-     *
-     * @param userMessage 用户输入
-     * @return 对话响应
-     */
+    /** 向量。 */
+    EmbeddingResult embed(EmbeddingRequest request);
+
+    /** 当前对话 provider 诊断信息。 */
+    AiProviderInfo chatProvider();
+
+    /** 当前向量 provider 诊断信息。 */
+    AiProviderInfo embeddingProvider();
+
+    /** 便捷：单轮 user 文本对话。 */
     default ChatResponse chat(String userMessage) {
         return chat(ChatRequest.builder().message(ChatMessage.user(userMessage)).build());
     }
 
-    /** 当前生效 provider 的诊断信息（不含密钥）。 */
-    AiProviderInfo current();
+    /** 便捷：单条文本向量化。 */
+    default EmbeddingResult embed(String text) {
+        return embed(EmbeddingRequest.builder().input(text).build());
+    }
 }
