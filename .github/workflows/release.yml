@@ -18,9 +18,9 @@ on:
         required: false
         default: ''
 
-# 只读代码权限；发布凭据全部走 Secrets，不写入仓库。
+# 发布到 Maven Central 使用 Secrets；contents:write 用于 tag 触发时创建 GitHub Release。
 permissions:
-  contents: read
+  contents: write
 
 # 同一时刻只允许一次发布，避免并发重复上传 bundle。
 concurrency:
