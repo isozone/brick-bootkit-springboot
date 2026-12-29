@@ -27,8 +27,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * MCP/工具网关：把注册表里的工具以 MCP 形状（{@code tools/list} / {@code tools/call}）暴露为纯对象，
- * 由上层（REST/WebFlux/JSON-RPC over stdio 等）自行接传输层。AI 模块保持传输无关、不引入 web 依赖。
+ * MCP/工具网关（对象层）：{@code tools/list} 与 {@code tools/call}，可挂 {@link ToolGuard} 做权限。
+ * 传输无关（REST / stdio 复用）。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -36,28 +36,39 @@ import java.util.Optional;
 public final class McpToolServer {
 
     private final ToolRegistry registry;
+    private final ToolGuard guard;
     private final ObjectMapper mapper;
 
     public McpToolServer(ToolRegistry registry) {
-        this(registry, new ObjectMapper());
+        this(registry, null, new ObjectMapper());
     }
 
-    McpToolServer(ToolRegistry registry, ObjectMapper mapper) {
+    public McpToolServer(ToolRegistry registry, ToolGuard guard) {
+        this(registry, guard, new ObjectMapper());
+    }
+
+    McpToolServer(ToolRegistry registry, ToolGuard guard, ObjectMapper mapper) {
         this.registry = registry;
+        this.guard = guard;
         this.mapper = mapper;
     }
 
-    /** MCP tools/list 载荷。 */
-    public Map<String, Object> listTools() {
-        List<Map<String, Object>> tools = registry.all().stream().map(c -> {
+    /** 全部工具描述符（含 annotations）。 */
+    public List<Map<String, Object>> toolDescriptors() {
+        return registry.all().stream().map(c -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("name", c.name());
             m.put("description", c.description());
             m.put("inputSchema", c.parameterSchema());
+            m.put("annotations", c.annotations());
             return m;
         }).toList();
+    }
+
+    /** MCP tools/list 载荷（不分页，供 REST 便捷端点使用）。 */
+    public Map<String, Object> listTools() {
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("tools", tools);
+        result.put("tools", toolDescriptors());
         return result;
     }
 
@@ -67,8 +78,24 @@ public final class McpToolServer {
         if (callback.isEmpty()) {
             return error("unknown tool: " + name);
         }
+        ToolCallback tool = callback.get();
+        Map<String, Object> args = arguments == null ? Map.of() : arguments;
+        if (guard != null) {
+            ToolGuard.Decision decision = guard.check(tool, args);
+            if (decision == ToolGuard.Decision.DENY) {
+                return error("tool not permitted by policy: " + name);
+            }
+            if (decision == ToolGuard.Decision.REQUIRE_APPROVAL) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("isError", true);
+                out.put("content", List.of(Map.of("type", "text",
+                        "text", "approval required for tool: " + name)));
+                out.put("approvalRequired", true);
+                return out;
+            }
+        }
         try {
-            Object result = callback.get().call(arguments == null ? Map.of() : arguments);
+            Object result = tool.call(args);
             String text = (result instanceof String s) ? s : writeJson(result);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("content", List.of(Map.of("type", "text", "text", text)));

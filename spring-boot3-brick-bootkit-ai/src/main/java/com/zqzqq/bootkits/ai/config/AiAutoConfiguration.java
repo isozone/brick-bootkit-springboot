@@ -91,8 +91,22 @@ public class AiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public McpToolServer aiMcpToolServer(ToolRegistry toolRegistry) {
-        return new McpToolServer(toolRegistry);
+    public McpToolServer aiMcpToolServer(ToolRegistry toolRegistry,
+                                         ObjectProvider<com.zqzqq.bootkits.ai.mcp.ToolGuard> guardProvider) {
+        return new McpToolServer(toolRegistry, guardProvider.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public com.zqzqq.bootkits.ai.mcp.McpResourceProvider aiMcpResourceProvider() {
+        return com.zqzqq.bootkits.ai.mcp.McpResourceProvider.empty();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler aiMcpJsonRpcHandler(
+            McpToolServer server, com.zqzqq.bootkits.ai.mcp.McpResourceProvider resources) {
+        return new com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler(server, resources, 50);
     }
 
     @Bean

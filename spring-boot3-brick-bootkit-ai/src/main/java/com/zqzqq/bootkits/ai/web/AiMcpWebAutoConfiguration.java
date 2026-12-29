@@ -42,4 +42,10 @@ public class AiMcpWebAutoConfiguration {
     public McpToolController mcpToolController(McpToolServer server) {
         return new McpToolController(server);
     }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpHttpController mcpHttpController(com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler handler) {
+        return new McpHttpController(handler);
+    }
 }

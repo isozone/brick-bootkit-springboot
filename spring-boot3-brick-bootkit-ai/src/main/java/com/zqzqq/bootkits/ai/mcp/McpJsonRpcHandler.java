@@ -20,33 +20,53 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /**
- * 传输无关的 MCP JSON-RPC 处理器：把一条 JSON-RPC 请求转成 JSON-RPC 响应字符串。
- * 支持 {@code initialize}、{@code tools/list}、{@code tools/call}；通知（无 id）返回 null（不应答）。
+ * 传输无关的 MCP JSON-RPC 处理器。对齐 {@code @modelcontextprotocol/sdk 1.31} 客户端期望：
+ * <ul>
+ *   <li>initialize 协商协议版本 + capabilities(tools.listChanged / resources) + serverInfo</li>
+ *   <li>tools/list 支持 cursor 分页（nextCursor）</li>
+ *   <li>tools/call / resources/list / resources/read / prompts/list / ping</li>
+ *   <li>通知（无 id）不应答；可生成 notifications/tools/list_changed</li>
+ * </ul>
  *
  * @author brick-bootkit
  * @since 4.1.0
  */
 public final class McpJsonRpcHandler {
 
+    private static final Set<String> SUPPORTED_PROTOCOLS =
+            Set.of("2024-11-05", "2025-03-26", "2025-06-18");
+    private static final String LATEST_PROTOCOL = "2025-06-18";
+    private static final int DEFAULT_PAGE_SIZE = 50;
+
     private final McpToolServer server;
+    private final McpResourceProvider resources;
     private final ObjectMapper mapper;
+    private final int pageSize;
 
     public McpJsonRpcHandler(McpToolServer server) {
-        this(server, new ObjectMapper());
+        this(server, McpResourceProvider.empty(), new ObjectMapper(), DEFAULT_PAGE_SIZE);
     }
 
-    McpJsonRpcHandler(McpToolServer server, ObjectMapper mapper) {
+    public McpJsonRpcHandler(McpToolServer server, McpResourceProvider resources, int pageSize) {
+        this(server, resources, new ObjectMapper(), pageSize);
+    }
+
+    McpJsonRpcHandler(McpToolServer server, McpResourceProvider resources, ObjectMapper mapper, int pageSize) {
         this.server = server;
+        this.resources = resources == null ? McpResourceProvider.empty() : resources;
         this.mapper = mapper;
+        this.pageSize = pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize;
     }
 
-    /**
-     * @return 响应 JSON 字符串；对通知返回 {@code null}
-     */
+    /** @return 响应 JSON 字符串；通知返回 {@code null}。 */
     public String handle(String requestLine) {
         if (requestLine == null || requestLine.isBlank()) {
             return null;
@@ -65,13 +85,24 @@ public final class McpJsonRpcHandler {
         }
         Object result;
         switch (method) {
-            case "initialize" -> result = initialize();
-            case "tools/list" -> result = server.listTools();
-            case "tools/call" -> result = server.callTool(params.path("name").asText(null), toMap(params.path("arguments")));
+            case "initialize" -> result = initialize(params);
             case "ping" -> result = Map.of();
+            case "tools/list" -> result = toolsList(params);
+            case "tools/call" -> result = server.callTool(params.path("name").asText(null), toMap(params.path("arguments")));
+            case "resources/list" -> result = resourcesList();
+            case "resources/read" -> {
+                Map<String, Object> read = resourcesRead(params.path("uri").asText(null));
+                if (read == null) {
+                    return id == null ? null : error(id, -32002, "resource not found");
+                }
+                result = read;
+            }
+            case "prompts/list" -> result = Map.of("prompts", List.of());
+            case "notifications/initialized", "notifications/cancelled", "notifications/progress" -> {
+                return null;
+            }
             default -> {
                 if (id == null) {
-                    // 未知通知，忽略
                     return null;
                 }
                 return error(id, -32601, "method not found: " + method);
@@ -83,17 +114,90 @@ public final class McpJsonRpcHandler {
         return success(id, result);
     }
 
-    private Map<String, Object> initialize() {
+    /** 生成 notifications/tools/list_changed 行，供传输层在能力变化时推送。 */
+    public String toolsListChangedNotification() {
+        Map<String, Object> note = new LinkedHashMap<>();
+        note.put("jsonrpc", "2.0");
+        note.put("method", "notifications/tools/list_changed");
+        return write(note);
+    }
+
+    private Map<String, Object> initialize(JsonNode params) {
+        String requested = params.path("protocolVersion").asText(null);
+        String negotiated = (requested != null && SUPPORTED_PROTOCOLS.contains(requested)) ? requested : LATEST_PROTOCOL;
+        Map<String, Object> toolsCap = new LinkedHashMap<>();
+        toolsCap.put("listChanged", true);
         Map<String, Object> capabilities = new LinkedHashMap<>();
-        capabilities.put("tools", Map.of());
+        capabilities.put("tools", toolsCap);
+        if (!resources.list().isEmpty()) {
+            capabilities.put("resources", Map.of("listChanged", true));
+        }
         Map<String, Object> serverInfo = new LinkedHashMap<>();
         serverInfo.put("name", "brick-bootkit-ai");
-        serverInfo.put("version", "1.0.0");
+        serverInfo.put("version", "4.1.0");
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("protocolVersion", "2024-11-05");
+        result.put("protocolVersion", negotiated);
         result.put("capabilities", capabilities);
         result.put("serverInfo", serverInfo);
         return result;
+    }
+
+    private Map<String, Object> toolsList(JsonNode params) {
+        List<Map<String, Object>> all = server.toolDescriptors();
+        int offset = parseCursor(params.path("cursor"));
+        int to = Math.min(all.size(), offset + pageSize);
+        List<Map<String, Object>> page = new ArrayList<>(all.subList(Math.min(offset, all.size()), to));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("tools", page);
+        if (to < all.size()) {
+            result.put("nextCursor", String.valueOf(to));
+        }
+        return result;
+    }
+
+    private Map<String, Object> resourcesList() {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (McpResourceProvider.Resource r : resources.list()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("uri", r.uri());
+            m.put("name", r.name());
+            if (r.description() != null) {
+                m.put("description", r.description());
+            }
+            if (r.mimeType() != null) {
+                m.put("mimeType", r.mimeType());
+            }
+            list.add(m);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("resources", list);
+        return result;
+    }
+
+    private Map<String, Object> resourcesRead(String uri) {
+        Optional<McpResourceProvider.ResourceContents> content = resources.read(uri);
+        if (content.isEmpty()) {
+            return null;
+        }
+        McpResourceProvider.ResourceContents c = content.get();
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("uri", c.uri());
+        item.put("mimeType", c.mimeType() == null ? "text/plain" : c.mimeType());
+        item.put("text", c.text());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("contents", List.of(item));
+        return result;
+    }
+
+    private static int parseCursor(JsonNode cursor) {
+        if (cursor == null || cursor.isMissingNode() || cursor.isNull()) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(cursor.asText()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     @SuppressWarnings("unchecked")

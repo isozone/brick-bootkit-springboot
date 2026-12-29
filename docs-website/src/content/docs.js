@@ -1647,6 +1647,25 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiTracing.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/observability/AiHealthIndicator.java'
         ]
+      },
+      {
+        id: 'ai-integration',
+        title: '与 CosmosBot(dsh) 集成 · MCP 与录制回放',
+        bullets: [
+          'CosmosBot 的 dsh mcp-client 支持 stdio 与 streamable-http；本模块按 @modelcontextprotocol/sdk 1.31 契约实现服务端。',
+          'stdio：设 plugin.ai.mcp.transport=stdio，宿主被 dsh 以子进程拉起，逐行 JSON-RPC（initialize/tools/list/tools/call/resources/prompts；通知不应答；tools 支持 cursor 分页与 notifications/tools/list_changed）。',
+          'streamable-http：POST /mcp，initialize 下发 Mcp-Session-Id，通知返回 202。',
+          'ToolGuard 依据工具 annotations 做权限，破坏性工具默认需批准，对齐 dsh guard/sandbox。',
+          '借鉴 dsh-llm-replay：RecordingChatModel/ReplayChatModel 以 JSONL 录制 provider 调用并确定性回放（离线测试与评测基线）。'
+        ],
+        sources: [
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/McpJsonRpcHandler.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/AiMcpStdioAutoConfiguration.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/ToolGuard.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/web/McpHttpController.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/replay/RecordingChatModel.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/replay/ReplayChatModel.java'
+        ]
       }
     ]
   },

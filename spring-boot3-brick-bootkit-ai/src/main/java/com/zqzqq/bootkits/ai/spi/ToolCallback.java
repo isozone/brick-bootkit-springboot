@@ -41,4 +41,17 @@ public interface ToolCallback {
      *  @return 结果对象（将序列化为文本回传模型）
      */
     Object call(Map<String, Object> arguments);
+
+    /**
+     * MCP 工具注解（安全提示）。默认视为只读、非破坏性。写操作/危险工具应覆写 {@code destructiveHint=true}，
+     * 以便 {@code ToolGuard} 拦截需批准的操作。
+     */
+    default Map<String, Object> annotations() {
+        return Map.of("readOnlyHint", Boolean.TRUE, "destructiveHint", Boolean.FALSE, "openWorldHint", Boolean.FALSE);
+    }
+
+    /** 便捷判定：是否破坏性/写操作。 */
+    default boolean destructive() {
+        return Boolean.TRUE.equals(annotations().get("destructiveHint"));
+    }
 }
