@@ -18,29 +18,38 @@ package com.zqzqq.bootkits.ai.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 一次对话请求。字段为 null 时由 provider 兜底默认值。
  *
- * @param providerId  指定 provider（可选；为空按链路由，指定则单次定向、不降级）
- * @param model       模型名
- * @param messages    消息列表
- * @param temperature 采样温度
- * @param maxTokens   最大生成 token
- * @param topP        核采样
- * @param stop        停止序列
- * @param user        终端用户标识（可选）
- * @param tools       可用工具定义（tool-use）
+ * @param providerId     指定 provider（可选；为空按链路由，指定则单次定向、不降级）
+ * @param model          模型名
+ * @param messages       消息列表
+ * @param temperature    采样温度
+ * @param maxTokens      最大生成 token
+ * @param topP           核采样
+ * @param stop           停止序列
+ * @param user           终端用户标识（可选）
+ * @param tools          可用工具定义（tool-use）
+ * @param responseFormat 结构化输出（OpenAI response_format，如 {"type":"json_object"}）
  * @author brick-bootkit
  * @since 4.1.0
  */
 public record ChatRequest(String providerId, String model, List<ChatMessage> messages, Double temperature,
-                          Integer maxTokens, Double topP, List<String> stop, String user, List<ToolSpec> tools) {
+                          Integer maxTokens, Double topP, List<String> stop, String user, List<ToolSpec> tools,
+                          Object responseFormat) {
 
     public ChatRequest {
         messages = messages == null ? List.of() : List.copyOf(messages);
         stop = stop == null ? null : List.copyOf(stop);
         tools = tools == null ? null : List.copyOf(tools);
+    }
+
+    /** 兼容旧 9 参构造（无 responseFormat）。 */
+    public ChatRequest(String providerId, String model, List<ChatMessage> messages, Double temperature,
+                       Integer maxTokens, Double topP, List<String> stop, String user, List<ToolSpec> tools) {
+        this(providerId, model, messages, temperature, maxTokens, topP, stop, user, tools, null);
     }
 
     public static Builder builder() {
@@ -59,6 +68,7 @@ public record ChatRequest(String providerId, String model, List<ChatMessage> mes
         private List<String> stop;
         private String user;
         private List<ToolSpec> tools;
+        private Object responseFormat;
 
         public Builder providerId(String p) {
             this.providerId = p;
@@ -120,8 +130,26 @@ public record ChatRequest(String providerId, String model, List<ChatMessage> mes
             return this;
         }
 
+        public Builder responseFormat(Object format) {
+            this.responseFormat = format;
+            return this;
+        }
+
+        /** JSON 对象模式。 */
+        public Builder jsonMode() {
+            this.responseFormat = Map.of("type", "json_object");
+            return this;
+        }
+
+        /** JSON Schema 模式（严格结构化输出）。 */
+        public Builder jsonSchema(String name, Object schema, boolean strict) {
+            this.responseFormat = Map.of("type", "json_schema",
+                    "json_schema", Map.of("name", name, "schema", schema, "strict", strict));
+            return this;
+        }
+
         public ChatRequest build() {
-            return new ChatRequest(providerId, model, messages, temperature, maxTokens, topP, stop, user, tools);
+            return new ChatRequest(providerId, model, messages, temperature, maxTokens, topP, stop, user, tools, responseFormat);
         }
     }
 }

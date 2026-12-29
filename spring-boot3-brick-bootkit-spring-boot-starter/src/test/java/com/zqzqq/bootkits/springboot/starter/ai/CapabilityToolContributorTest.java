@@ -34,12 +34,19 @@ class CapabilityToolContributorTest {
 
     public interface Greeter {
         String greet(String name);
+
+        String getName(String id);
     }
 
     static final class GreeterImpl implements Greeter {
         @Override
         public String greet(String name) {
             return "Hello " + name;
+        }
+
+        @Override
+        public String getName(String id) {
+            return "name-" + id;
         }
     }
 
@@ -61,5 +68,9 @@ class CapabilityToolContributorTest {
         Map<String, Object> props = (Map<String, Object>) schema.get("properties");
         assertTrue(props.containsKey("name"));
         assertEquals("Hello World", greet.call(Map.of("name", "World")));
+        // 注解启发式：greet 视为写(需批准)，getName 视为只读
+        assertEquals(Boolean.TRUE, greet.annotations().get("destructiveHint"));
+        ToolCallback getName = tools.stream().filter(t -> t.name().equals("Greeter_getName")).findFirst().orElseThrow();
+        assertEquals(Boolean.TRUE, getName.annotations().get("readOnlyHint"));
     }
 }

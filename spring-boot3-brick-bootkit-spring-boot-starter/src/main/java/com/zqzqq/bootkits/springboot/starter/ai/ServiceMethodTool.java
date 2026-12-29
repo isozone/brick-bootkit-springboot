@@ -59,6 +59,20 @@ final class ServiceMethodTool implements ToolCallback {
     }
 
     @Override
+    public Map<String, Object> annotations() {
+        String m = method.getName().toLowerCase(java.util.Locale.ROOT);
+        boolean readOnly = m.startsWith("get") || m.startsWith("find") || m.startsWith("list")
+                || m.startsWith("query") || m.startsWith("read") || m.startsWith("count")
+                || m.startsWith("exists") || m.startsWith("is") || m.startsWith("search");
+        Map<String, Object> ann = new LinkedHashMap<>();
+        ann.put("readOnlyHint", readOnly);
+        ann.put("destructiveHint", !readOnly);
+        ann.put("idempotentHint", readOnly);
+        ann.put("openWorldHint", false);
+        return ann;
+    }
+
+    @Override
     public Map<String, Object> parameterSchema() {
         Parameter[] params = method.getParameters();
         Map<String, Object> properties = new LinkedHashMap<>();

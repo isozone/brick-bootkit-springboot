@@ -121,4 +121,11 @@ class McpJsonRpcHandlerProtocolTest {
         McpJsonRpcHandler h = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
         assertTrue(h.toolsListChangedNotification().contains("notifications/tools/list_changed"));
     }
+
+    @Test
+    void resourcesSubscribeIsAcked() throws Exception {
+        McpJsonRpcHandler h = new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
+        String resp = h.handle("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/subscribe\",\"params\":{\"uri\":\"file:///a\"}}");
+        assertTrue(om.readTree(resp).has("result"));
+    }
 }

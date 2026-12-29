@@ -111,6 +111,20 @@ public class AiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public com.zqzqq.bootkits.ai.mcp.McpSessionRegistry aiMcpSessionRegistry() {
+        return new com.zqzqq.bootkits.ai.mcp.McpSessionRegistry();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public com.zqzqq.bootkits.ai.mcp.McpNotifier aiMcpNotifier(
+            com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler handler,
+            com.zqzqq.bootkits.ai.mcp.McpSessionRegistry registry) {
+        return new com.zqzqq.bootkits.ai.mcp.McpNotifier(handler, registry);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                                ObjectProvider<AiMetrics> metricsProvider, ToolRegistry toolRegistry,
                                ObjectProvider<com.zqzqq.bootkits.ai.observability.AiTracing> tracingProvider) {

@@ -38,11 +38,22 @@ public final class AiTracing {
     }
 
     public <T> T observe(String capability, Supplier<T> body) {
+        return observe(capability, null, body);
+    }
+
+    /**
+     * 带上游 traceparent（W3C）的观测。缺 registry 时直通；否则把 traceparent 作为高基数标签挂上，
+     * 由后端（如 micrometer-tracing-bridge-otel）据此关联跨进程链路（Electron ↔ Java）。
+     */
+    public <T> T observe(String capability, String traceparent, Supplier<T> body) {
         if (registry == null) {
             return body.get();
         }
-        return Observation.createNotStarted("brick.ai.request", registry)
-                .lowCardinalityKeyValue("capability", capability)
-                .observe(body);
+        Observation observation = Observation.createNotStarted("brick.ai.request", registry)
+                .lowCardinalityKeyValue("capability", capability);
+        if (traceparent != null && !traceparent.isBlank()) {
+            observation.highCardinalityKeyValue("traceparent", traceparent);
+        }
+        return observation.observe(body);
     }
 }

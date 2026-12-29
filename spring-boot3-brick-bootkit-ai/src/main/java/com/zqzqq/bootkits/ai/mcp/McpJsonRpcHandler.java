@@ -98,6 +98,7 @@ public final class McpJsonRpcHandler {
                 result = read;
             }
             case "prompts/list" -> result = Map.of("prompts", List.of());
+            case "resources/subscribe", "resources/unsubscribe", "logging/setLevel" -> result = Map.of();
             case "notifications/initialized", "notifications/cancelled", "notifications/progress" -> {
                 return null;
             }

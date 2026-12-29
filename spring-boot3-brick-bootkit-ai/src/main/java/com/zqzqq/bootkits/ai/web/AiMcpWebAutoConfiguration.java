@@ -45,7 +45,9 @@ public class AiMcpWebAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public McpHttpController mcpHttpController(com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler handler) {
-        return new McpHttpController(handler);
+    public McpHttpController mcpHttpController(com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler handler,
+                                               com.zqzqq.bootkits.ai.mcp.McpSessionRegistry sessions,
+                                               org.springframework.beans.factory.ObjectProvider<com.zqzqq.bootkits.ai.observability.AiTracing> tracingProvider) {
+        return new McpHttpController(handler, sessions, tracingProvider.getIfAvailable());
     }
 }

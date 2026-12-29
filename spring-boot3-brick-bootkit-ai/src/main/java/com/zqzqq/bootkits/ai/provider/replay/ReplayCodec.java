@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zqzqq.bootkits.ai.exception.AiException;
 import com.zqzqq.bootkits.ai.exception.FailureKind;
 import com.zqzqq.bootkits.ai.model.ChatRequest;
+import com.zqzqq.bootkits.ai.model.EmbeddingRequest;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -47,6 +48,15 @@ public final class ReplayCodec {
             return sha256Hex(mapper.writeValueAsString(request));
         } catch (JsonProcessingException e) {
             throw new AiException("replay", FailureKind.CLIENT, "无法规范化请求", e);
+        }
+    }
+
+    /** 向量请求规范化键。 */
+    public String key(EmbeddingRequest request) {
+        try {
+            return sha256Hex(mapper.writeValueAsString(request));
+        } catch (JsonProcessingException e) {
+            throw new AiException("replay", FailureKind.CLIENT, "无法规范化向量请求", e);
         }
     }
 

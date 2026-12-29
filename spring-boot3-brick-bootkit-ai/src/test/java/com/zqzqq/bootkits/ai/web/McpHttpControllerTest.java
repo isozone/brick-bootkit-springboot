@@ -17,39 +17,58 @@
 package com.zqzqq.bootkits.ai.web;
 
 import com.zqzqq.bootkits.ai.mcp.McpJsonRpcHandler;
+import com.zqzqq.bootkits.ai.mcp.McpSessionRegistry;
 import com.zqzqq.bootkits.ai.mcp.McpToolServer;
 import com.zqzqq.bootkits.ai.tools.ToolRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class McpHttpControllerTest {
 
-    private McpHttpController controller() {
-        return new McpHttpController(new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of()))));
+    private McpJsonRpcHandler handler() {
+        return new McpJsonRpcHandler(new McpToolServer(new ToolRegistry(List.of(), List.of())));
     }
 
     @Test
-    void initializeAssignsSessionId() {
-        ResponseEntity<String> resp = controller().post(
-                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", null);
+    void initializeCreatesSession() {
+        McpSessionRegistry registry = new McpSessionRegistry();
+        McpHttpController controller = new McpHttpController(handler(), registry);
+        ResponseEntity<String> resp = controller.post(
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}", null, null);
         assertEquals(200, resp.getStatusCode().value());
-        assertNotNull(resp.getHeaders().getFirst("Mcp-Session-Id"));
+        String sid = resp.getHeaders().getFirst("Mcp-Session-Id");
+        assertNotNull(sid);
+        assertTrue(registry.has(sid));
     }
 
     @Test
-    void notificationReturns202NoBody() {
-        ResponseEntity<String> resp = controller().post(
-                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", null);
+    void notificationReturns202() {
+        McpHttpController controller = new McpHttpController(handler(), new McpSessionRegistry());
+        ResponseEntity<String> resp = controller.post(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", null, "00-trace-span-01");
         assertEquals(202, resp.getStatusCode().value());
     }
 
     @Test
-    void getIsMethodNotAllowed() {
-        assertEquals(405, controller().notImplementedGet().getStatusCode().value());
+    void getReturnsSseEmitter() {
+        McpHttpController controller = new McpHttpController(handler(), new McpSessionRegistry());
+        SseEmitter emitter = controller.stream(null);
+        assertNotNull(emitter);
+    }
+
+    @Test
+    void deleteTerminates() {
+        McpSessionRegistry registry = new McpSessionRegistry();
+        String sid = registry.newSession();
+        McpHttpController controller = new McpHttpController(handler(), registry);
+        assertEquals(204, controller.terminate(sid).getStatusCode().value());
+        assertEquals(false, registry.has(sid));
     }
 }

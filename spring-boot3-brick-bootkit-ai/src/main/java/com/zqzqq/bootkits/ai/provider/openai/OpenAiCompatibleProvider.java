@@ -27,6 +27,7 @@ import com.zqzqq.bootkits.ai.model.ChatChoice;
 import com.zqzqq.bootkits.ai.model.ChatMessage;
 import com.zqzqq.bootkits.ai.model.ChatRequest;
 import com.zqzqq.bootkits.ai.model.ChatResponse;
+import com.zqzqq.bootkits.ai.model.ContentPart;
 import com.zqzqq.bootkits.ai.model.Embedding;
 import com.zqzqq.bootkits.ai.model.EmbeddingRequest;
 import com.zqzqq.bootkits.ai.model.EmbeddingResult;
@@ -174,6 +175,9 @@ public final class OpenAiCompatibleProvider implements StreamingChatModel, Embed
         if (req.tools() != null && !req.tools().isEmpty()) {
             root.put("tools", buildTools(req.tools()));
         }
+        if (req.responseFormat() != null) {
+            root.put("response_format", req.responseFormat());
+        }
         if (stream) {
             root.put("stream", true);
         }
@@ -183,7 +187,9 @@ public final class OpenAiCompatibleProvider implements StreamingChatModel, Embed
     private Map<String, Object> buildMessage(ChatMessage m) {
         Map<String, Object> mm = new LinkedHashMap<>();
         mm.put("role", m.role() != null ? m.role().wireValue() : Role.USER.wireValue());
-        if (m.content() != null) {
+        if (m.parts() != null && !m.parts().isEmpty()) {
+            mm.put("content", m.parts().stream().map(OpenAiCompatibleProvider::toPartMap).toList());
+        } else if (m.content() != null) {
             mm.put("content", m.content());
         }
         if (m.name() != null) {
@@ -207,6 +213,23 @@ public final class OpenAiCompatibleProvider implements StreamingChatModel, Embed
             mm.put("tool_calls", tcs);
         }
         return mm;
+    }
+
+    private static Map<String, Object> toPartMap(ContentPart part) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", part.type());
+        if (part.text() != null) {
+            m.put("text", part.text());
+        }
+        if (part.imageUrl() != null) {
+            Map<String, Object> iu = new LinkedHashMap<>();
+            iu.put("url", part.imageUrl().url());
+            if (part.imageUrl().detail() != null) {
+                iu.put("detail", part.imageUrl().detail());
+            }
+            m.put("image_url", iu);
+        }
+        return m;
     }
 
     private List<Map<String, Object>> buildTools(List<ToolSpec> tools) {

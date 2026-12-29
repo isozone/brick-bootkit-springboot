@@ -24,21 +24,26 @@ import java.util.List;
  * @param role       角色
  * @param content    文本内容
  * @param name       可选消息名
- * @param toolCalls  assistant 消息携带的工具调用（响应回填/多轮）
- * @param toolCallId tool 角色消息回传结果对应的调用 id
+ * @param toolCalls  assistant 携带的工具调用
+ * @param toolCallId tool 角色回传结果对应的调用 id
+ * @param parts      多模态内容块（非空时优先于 content 下发）
  * @author brick-bootkit
  * @since 4.1.0
  */
 public record ChatMessage(Role role, String content, String name,
-                          List<ToolCall> toolCalls, String toolCallId) {
+                          List<ToolCall> toolCalls, String toolCallId, List<ContentPart> parts) {
 
     public ChatMessage {
         toolCalls = toolCalls == null ? null : List.copyOf(toolCalls);
+        parts = parts == null ? null : List.copyOf(parts);
     }
 
-    /** 常用三参构造。 */
+    public ChatMessage(Role role, String content, String name, List<ToolCall> toolCalls, String toolCallId) {
+        this(role, content, name, toolCalls, toolCallId, null);
+    }
+
     public ChatMessage(Role role, String content, String name) {
-        this(role, content, name, null, null);
+        this(role, content, name, null, null, null);
     }
 
     public static ChatMessage system(String content) {
@@ -53,13 +58,17 @@ public record ChatMessage(Role role, String content, String name,
         return new ChatMessage(Role.ASSISTANT, content, null);
     }
 
-    /** 带工具调用的 assistant 消息。 */
     public static ChatMessage assistantToolCalls(List<ToolCall> toolCalls) {
-        return new ChatMessage(Role.ASSISTANT, null, null, toolCalls, null);
+        return new ChatMessage(Role.ASSISTANT, null, null, toolCalls, null, null);
     }
 
-    /** tool 角色回传结果。 */
     public static ChatMessage tool(String toolCallId, String content) {
-        return new ChatMessage(Role.TOOL, content, null, null, toolCallId);
+        return new ChatMessage(Role.TOOL, content, null, null, toolCallId, null);
+    }
+
+    /** 多模态：文本 + 图片 URL。 */
+    public static ChatMessage userWithImage(String text, String imageUrl) {
+        return new ChatMessage(Role.USER, null, null, null, null,
+                List.of(ContentPart.text(text), ContentPart.imageUrl(imageUrl, "auto")));
     }
 }
