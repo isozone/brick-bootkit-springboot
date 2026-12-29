@@ -22,8 +22,10 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,6 +100,20 @@ class HttpJsonClientTest {
                 () -> client.postJson("https://x/v1/chat", null, "{}", "openai-compat"));
         assertEquals(FailureKind.CLIENT, e.getKind());
         verify(http, times(1)).send(any(), any());
+    }
+
+    @Test
+    void honorsRetryAfterHeader() throws Exception {
+        HttpClient http = mock(HttpClient.class);
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> resp = mock(HttpResponse.class);
+        when(resp.statusCode()).thenReturn(503);
+        when(resp.body()).thenReturn("{}");
+        when(resp.headers()).thenReturn(HttpHeaders.of(Map.of("Retry-After", List.of("0")), (a, b) -> true));
+        doReturn(resp).when(http).send(any(), any());
+        HttpJsonClient client = new HttpJsonClient(http, Duration.ofSeconds(5), 1);
+        assertThrows(AiException.class, () -> client.postJson("https://x/v1/chat", null, "{}", "openai-compat"));
+        verify(http, times(2)).send(any(), any());
     }
 
     @Test

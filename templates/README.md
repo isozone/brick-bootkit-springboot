@@ -10,6 +10,7 @@
 - `plugin-with-dependency`：带插件间依赖声明的插件模板（配合依赖分析）
 - `plugin-capability-demo`：新能力演示插件（服务注册中心 + 事件总线 + 配置热更新 + 安全扫描串联）
 - `host-ai-demo`：可选 AI 能力模块演示（注入 `AiGateway`，宿主调用对话/向量）
+- `host-otel-tracing`：AI 调用端到端分布式追踪演示（Micrometer Observation → OpenTelemetry → OTLP）
 
 **故障模板（用于培训/演示/排障验证）**
 - `host-broken-main-package`：故意演示 `plugin.mainPackage` 缺失时的错误模板

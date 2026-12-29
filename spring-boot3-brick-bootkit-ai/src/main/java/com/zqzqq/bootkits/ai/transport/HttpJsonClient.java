@@ -27,6 +27,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -80,7 +81,7 @@ public final class HttpJsonClient {
                 FailureKind kind = classify(status);
                 if (kind.retryable() && attempt < maxRetries) {
                     attempt++;
-                    sleepQuietly(backoff(attempt));
+                    sleepQuietly(retryAfterMillis(resp, attempt));
                     continue;
                 }
                 throw new AiException(providerId, kind,
@@ -174,6 +175,22 @@ public final class HttpJsonClient {
     private static long backoff(int attempt) {
         long base = Math.min(1000L, 200L * attempt);
         return base + ThreadLocalRandom.current().nextLong(50L);
+    }
+
+    /** 尊重 Retry-After（仅数字秒），否则退回指数退避；上限 5s。 */
+    private static long retryAfterMillis(HttpResponse<String> resp, int attempt) {
+        try {
+            Optional<String> ra = resp.headers().firstValue("Retry-After");
+            if (ra.isPresent()) {
+                String v = ra.get().trim();
+                if (!v.isEmpty() && v.chars().allMatch(Character::isDigit)) {
+                    return Math.min(5000L, Long.parseLong(v) * 1000L);
+                }
+            }
+        } catch (RuntimeException ignore) {
+            // 头不可用时忽略
+        }
+        return backoff(attempt);
     }
 
     private static void sleepQuietly(long ms) {

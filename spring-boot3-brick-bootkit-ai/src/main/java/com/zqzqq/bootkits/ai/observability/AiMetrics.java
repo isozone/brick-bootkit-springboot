@@ -82,4 +82,18 @@ public final class AiMetrics {
                 .register(registry)
                 .increment(amount);
     }
+
+    /** 成本记账（USD）。 */
+    public void recordCost(String provider, String model, double usd) {
+        if (registry == null || usd <= 0) {
+            return;
+        }
+        Counter.builder("brick.ai.cost")
+                .description("调用成本(USD)")
+                .tag("provider", provider)
+                .tag("model", model == null ? "unknown" : model)
+                .tag("currency", "USD")
+                .register(registry)
+                .increment(usd);
+    }
 }

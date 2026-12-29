@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AiMetricsTest {
 
@@ -51,5 +52,13 @@ class AiMetricsTest {
         new AiMetrics(reg).recordUsage("openai-compat", "gpt-4o-mini", 5, 2, 7);
         assertEquals(5.0, reg.get("brick.ai.tokens").tag("type", "prompt").counter().count());
         assertEquals(7.0, reg.get("brick.ai.tokens").tag("type", "total").counter().count());
+    }
+
+    @Test
+    void recordsCost() {
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry reg =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        new AiMetrics(reg).recordCost("openai-compat", "gpt-4o-mini", 0.00012);
+        assertTrue(reg.get("brick.ai.cost").tag("currency", "USD").counter().count() > 0);
     }
 }

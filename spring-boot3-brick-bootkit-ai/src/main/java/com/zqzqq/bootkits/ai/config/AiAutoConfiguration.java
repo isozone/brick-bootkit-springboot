@@ -125,10 +125,17 @@ public class AiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public com.zqzqq.bootkits.ai.observability.CostEstimator aiCostEstimator() {
+        return new com.zqzqq.bootkits.ai.observability.DefaultCostEstimator();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                                ObjectProvider<AiMetrics> metricsProvider, ToolRegistry toolRegistry,
-                               ObjectProvider<com.zqzqq.bootkits.ai.observability.AiTracing> tracingProvider) {
+                               ObjectProvider<com.zqzqq.bootkits.ai.observability.AiTracing> tracingProvider,
+                               ObjectProvider<com.zqzqq.bootkits.ai.observability.CostEstimator> costProvider) {
         return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable(),
-                toolRegistry, tracingProvider.getIfAvailable());
+                toolRegistry, tracingProvider.getIfAvailable(), costProvider.getIfAvailable());
     }
 }

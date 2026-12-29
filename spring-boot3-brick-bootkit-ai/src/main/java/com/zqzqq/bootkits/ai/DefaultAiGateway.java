@@ -33,6 +33,7 @@ import com.zqzqq.bootkits.ai.model.ToolCall;
 import com.zqzqq.bootkits.ai.model.ToolSpec;
 import com.zqzqq.bootkits.ai.observability.AiMetrics;
 import com.zqzqq.bootkits.ai.observability.AiTracing;
+import com.zqzqq.bootkits.ai.observability.CostEstimator;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
 import com.zqzqq.bootkits.ai.spi.AiProvider;
@@ -69,30 +70,37 @@ public final class DefaultAiGateway implements AiGateway {
     private final AiMetrics metrics;
     private final ToolRegistry toolRegistry;
     private final AiTracing tracing;
+    private final CostEstimator costEstimator;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<Capability, AtomicInteger> lastIndex = new ConcurrentHashMap<>();
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
-        this(chainResolver, registry, props, null, null, null);
+        this(chainResolver, registry, props, null, null, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props, AiMetrics metrics) {
-        this(chainResolver, registry, props, metrics, null, null);
+        this(chainResolver, registry, props, metrics, null, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                             AiMetrics metrics, ToolRegistry toolRegistry) {
-        this(chainResolver, registry, props, metrics, toolRegistry, null);
+        this(chainResolver, registry, props, metrics, toolRegistry, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
                             AiMetrics metrics, ToolRegistry toolRegistry, AiTracing tracing) {
+        this(chainResolver, registry, props, metrics, toolRegistry, tracing, null);
+    }
+
+    public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
+                            AiMetrics metrics, ToolRegistry toolRegistry, AiTracing tracing, CostEstimator costEstimator) {
         this.chainResolver = chainResolver;
         this.registry = registry;
         this.props = props;
         this.metrics = metrics;
         this.toolRegistry = toolRegistry;
         this.tracing = tracing;
+        this.costEstimator = costEstimator;
     }
 
     @Override
@@ -290,13 +298,19 @@ public final class DefaultAiGateway implements AiGateway {
     }
 
     private void recordUsage(AiProvider provider, Object result) {
-        if (metrics == null) {
+        if (!(result instanceof ChatResponse response) || response.usage() == null) {
             return;
         }
-        if (result instanceof ChatResponse response && response.usage() != null) {
-            Usage usage = response.usage();
+        Usage usage = response.usage();
+        if (metrics != null) {
             metrics.recordUsage(provider.providerId(), response.model(),
                     usage.promptTokens(), usage.completionTokens(), usage.totalTokens());
+            if (costEstimator != null) {
+                java.math.BigDecimal cost = costEstimator.estimateUsd(response.model(), usage);
+                if (cost != null) {
+                    metrics.recordCost(provider.providerId(), response.model(), cost.doubleValue());
+                }
+            }
         }
     }
 
