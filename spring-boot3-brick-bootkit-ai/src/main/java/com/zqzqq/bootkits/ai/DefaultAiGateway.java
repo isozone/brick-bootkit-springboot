@@ -16,14 +16,19 @@
 
 package com.zqzqq.bootkits.ai;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zqzqq.bootkits.ai.config.AiProperties;
 import com.zqzqq.bootkits.ai.exception.AiException;
 import com.zqzqq.bootkits.ai.exception.FailureKind;
 import com.zqzqq.bootkits.ai.model.AiProviderInfo;
+import com.zqzqq.bootkits.ai.model.ChatMessage;
 import com.zqzqq.bootkits.ai.model.ChatRequest;
 import com.zqzqq.bootkits.ai.model.ChatResponse;
 import com.zqzqq.bootkits.ai.model.EmbeddingRequest;
 import com.zqzqq.bootkits.ai.model.EmbeddingResult;
+import com.zqzqq.bootkits.ai.model.ToolCall;
+import com.zqzqq.bootkits.ai.model.ToolSpec;
 import com.zqzqq.bootkits.ai.observability.AiMetrics;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
@@ -33,9 +38,12 @@ import com.zqzqq.bootkits.ai.spi.ChatModel;
 import com.zqzqq.bootkits.ai.spi.ChatStreamHandler;
 import com.zqzqq.bootkits.ai.spi.EmbeddingModel;
 import com.zqzqq.bootkits.ai.spi.StreamingChatModel;
+import com.zqzqq.bootkits.ai.spi.ToolCallback;
+import com.zqzqq.bootkits.ai.tools.ToolRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,7 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
- * 默认门面：能力感知链 + 跨 provider 降级 + last 粘性 + 流式路由 + 可选指标。
+ * 默认门面：能力感知链 + 跨 provider 降级 + last 粘性 + 流式路由 + agent 工具循环 + 可选指标。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -56,17 +64,25 @@ public final class DefaultAiGateway implements AiGateway {
     private final ProviderRegistry registry;
     private final AiProperties props;
     private final AiMetrics metrics;
+    private final ToolRegistry toolRegistry;
+    private final ObjectMapper mapper = new ObjectMapper();
     private final Map<Capability, AtomicInteger> lastIndex = new ConcurrentHashMap<>();
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props) {
-        this(chainResolver, registry, props, null);
+        this(chainResolver, registry, props, null, null);
     }
 
     public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props, AiMetrics metrics) {
+        this(chainResolver, registry, props, metrics, null);
+    }
+
+    public DefaultAiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
+                            AiMetrics metrics, ToolRegistry toolRegistry) {
         this.chainResolver = chainResolver;
         this.registry = registry;
         this.props = props;
         this.metrics = metrics;
+        this.toolRegistry = toolRegistry;
     }
 
     @Override
@@ -112,6 +128,53 @@ public final class DefaultAiGateway implements AiGateway {
             }
             throw e;
         }
+    }
+
+    @Override
+    public ChatResponse chatWithTools(ChatRequest request, int maxSteps) {
+        if (request == null) {
+            throw new AiException("-", FailureKind.CLIENT, "request 不能为空");
+        }
+        if (toolRegistry == null || toolRegistry.size() == 0) {
+            return chat(request);
+        }
+        List<ChatMessage> messages = new ArrayList<>(request.messages());
+        List<ToolSpec> tools = toolRegistry.toToolSpecs();
+        ChatResponse response = null;
+        for (int step = 0; step < Math.max(1, maxSteps); step++) {
+            ChatRequest stepRequest = new ChatRequest(request.providerId(), request.model(), messages,
+                    request.temperature(), request.maxTokens(), request.topP(), request.stop(), request.user(), tools);
+            response = chat(stepRequest);
+            ChatMessage assistant = response.choices().isEmpty() ? null : response.choices().get(0).message();
+            if (assistant == null || assistant.toolCalls() == null || assistant.toolCalls().isEmpty()) {
+                return response;
+            }
+            messages.add(assistant);
+            for (ToolCall call : assistant.toolCalls()) {
+                messages.add(ChatMessage.tool(call.id(), executeTool(call)));
+            }
+        }
+        return response;
+    }
+
+    private String executeTool(ToolCall call) {
+        ToolCallback callback = toolRegistry == null ? null : toolRegistry.byName(call.name()).orElse(null);
+        if (callback == null) {
+            return "{\"error\":\"unknown tool " + call.name() + "\"}";
+        }
+        try {
+            Map<String, Object> args = (call.arguments() == null || call.arguments().isBlank())
+                    ? Map.of() : mapper.readValue(call.arguments(), new TypeReference<Map<String, Object>>() { });
+            Object result = callback.call(args);
+            return (result instanceof String s) ? s : mapper.writeValueAsString(result);
+        } catch (Exception e) {
+            log.warn("工具执行失败: {}", e.getMessage());
+            return "{\"error\":\"" + safe(e.getMessage()) + "\"}";
+        }
+    }
+
+    private static String safe(String s) {
+        return s == null ? "" : s.replace('"', '\'');
     }
 
     @Override

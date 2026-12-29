@@ -18,12 +18,16 @@ package com.zqzqq.bootkits.ai.config;
 
 import com.zqzqq.bootkits.ai.AiGateway;
 import com.zqzqq.bootkits.ai.DefaultAiGateway;
+import com.zqzqq.bootkits.ai.mcp.McpToolServer;
 import com.zqzqq.bootkits.ai.observability.AiMetrics;
 import com.zqzqq.bootkits.ai.provider.ollama.OllamaProvider;
 import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleProvider;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
 import com.zqzqq.bootkits.ai.spi.AiProvider;
+import com.zqzqq.bootkits.ai.spi.ToolCallback;
+import com.zqzqq.bootkits.ai.spi.ToolContributor;
+import com.zqzqq.bootkits.ai.tools.ToolRegistry;
 import com.zqzqq.bootkits.ai.transport.HttpJsonClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -35,8 +39,8 @@ import org.springframework.context.annotation.Bean;
 import java.util.List;
 
 /**
- * AI 能力主自动配置：装配共享传输、provider（OpenAI 兼容常开、Ollama 按需）、注册表、链解析与门面。
- * 指标/健康见 observability 包内的独立自动配置（按 classpath 条件装配）。
+ * AI 能力主自动配置：装配共享传输、provider（OpenAI 常开、Ollama 按需）、注册表、链解析、
+ * 工具注册表与 MCP 网关、门面。指标/健康见 observability 包内的独立自动配置。
  *
  * @author brick-bootkit
  * @since 4.1.0
@@ -81,8 +85,20 @@ public class AiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public ToolRegistry aiToolRegistry(List<ToolCallback> callbacks, List<ToolContributor> contributors) {
+        return new ToolRegistry(callbacks, contributors);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpToolServer aiMcpToolServer(ToolRegistry toolRegistry) {
+        return new McpToolServer(toolRegistry);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public AiGateway aiGateway(ChainResolver chainResolver, ProviderRegistry registry, AiProperties props,
-                               ObjectProvider<AiMetrics> metricsProvider) {
-        return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable());
+                               ObjectProvider<AiMetrics> metricsProvider, ToolRegistry toolRegistry) {
+        return new DefaultAiGateway(chainResolver, registry, props, metricsProvider.getIfAvailable(), toolRegistry);
     }
 }

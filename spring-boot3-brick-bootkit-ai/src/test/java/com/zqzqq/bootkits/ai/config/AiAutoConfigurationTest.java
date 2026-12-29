@@ -17,10 +17,12 @@
 package com.zqzqq.bootkits.ai.config;
 
 import com.zqzqq.bootkits.ai.AiGateway;
+import com.zqzqq.bootkits.ai.mcp.McpToolServer;
 import com.zqzqq.bootkits.ai.provider.ollama.OllamaProvider;
 import com.zqzqq.bootkits.ai.provider.openai.OpenAiCompatibleProvider;
 import com.zqzqq.bootkits.ai.registry.ChainResolver;
 import com.zqzqq.bootkits.ai.registry.ProviderRegistry;
+import com.zqzqq.bootkits.ai.tools.ToolRegistry;
 import com.zqzqq.bootkits.ai.transport.HttpJsonClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -42,6 +44,8 @@ class AiAutoConfigurationTest {
             assertThat(ctx).hasSingleBean(HttpJsonClient.class);
             assertThat(ctx).hasSingleBean(ProviderRegistry.class);
             assertThat(ctx).hasSingleBean(ChainResolver.class);
+            assertThat(ctx).hasSingleBean(ToolRegistry.class);
+            assertThat(ctx).hasSingleBean(McpToolServer.class);
             assertThat(ctx.getBean(ProviderRegistry.class).size()).isEqualTo(1);
         });
     }

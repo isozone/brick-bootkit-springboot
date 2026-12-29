@@ -43,6 +43,16 @@ public interface AiGateway {
      */
     void chatStream(ChatRequest request, ChatStreamHandler handler);
 
+    /**
+     * Agent 工具循环（B 方案）：把 {@code ToolRegistry} 里的工具交给模型，自动执行 tool_calls 并回传结果，
+     * 直到模型给出无工具调用的最终回答，或达到 {@code maxSteps}。无工具注册时等价于普通 {@link #chat}。
+     *
+     * @param request  请求
+     * @param maxSteps 最大循环轮次（防御无限循环）
+     * @return 最终响应
+     */
+    ChatResponse chatWithTools(ChatRequest request, int maxSteps);
+
     /** 当前对话 provider 诊断信息。 */
     AiProviderInfo chatProvider();
 

@@ -1586,11 +1586,16 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
         title: '能力与 provider',
         bullets: [
           '能力接口隔离：AiProvider + ChatModel / EmbeddingModel / StreamingChatModel，Capability 含 CHAT、EMBEDDING、STREAMING、TOOL。',
-          'provider：openai-compat（OpenAI 兼容，含 tools 与流式 SSE）、ollama（本地/私有化，默认关闭）。',
-          '韧性两层：HttpJsonClient 做同 provider 退避重试（429/5xx/网络），DefaultAiGateway 做跨 provider 降级（AUTH/CLIENT 不降级）。'
+          'provider：openai-compat（OpenAI 兼容，含 tools 与流式 SSE）、ollama（本地/私有化，含 NDJSON 流式，默认关闭）。',
+          '韧性两层：HttpJsonClient 做同 provider 退避重试（429/5xx/网络），DefaultAiGateway 做跨 provider 降级（AUTH/CLIENT 不降级）。',
+          'B 方案 MCP/工具网关：ToolCallback/ToolContributor 把能力注册表暴露成工具，McpToolServer 提供 tools/list 与 tools/call；AiGateway.chatWithTools 提供自动执行 tool_calls 的 agent 循环。'
         ],
         sources: [
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/spi/Capability.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/spi/StreamingChatModel.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/spi/ToolCallback.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/tools/ToolRegistry.java',
+          'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/mcp/McpToolServer.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/openai/OpenAiCompatibleProvider.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/provider/ollama/OllamaProvider.java',
           'spring-boot3-brick-bootkit-ai/src/main/java/com/zqzqq/bootkits/ai/transport/HttpJsonClient.java'

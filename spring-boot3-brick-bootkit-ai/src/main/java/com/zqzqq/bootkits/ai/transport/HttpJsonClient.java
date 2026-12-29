@@ -130,6 +130,36 @@ public final class HttpJsonClient {
         }
     }
 
+    /**
+     * NDJSON 流式 POST：逐行回调（每行一条 JSON，如 ollama /api/chat 流式）。非 2xx/网络错误抛 AiException。
+     */
+    public void postNdjson(String url, Map<String, String> headers, String jsonBody, String providerId,
+                           Consumer<String> lineConsumer) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                .timeout(timeout)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/x-ndjson")
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+        if (headers != null) {
+            headers.forEach(builder::header);
+        }
+        try {
+            HttpResponse<Stream<String>> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofLines());
+            int status = resp.statusCode();
+            if (status < 200 || status >= 300) {
+                throw new AiException(providerId, classify(status), "HTTP " + status);
+            }
+            try (Stream<String> lines = resp.body()) {
+                lines.forEach(lineConsumer);
+            }
+        } catch (IOException e) {
+            throw new AiException(providerId, FailureKind.RETRYABLE, "NDJSON 流式调用网络错误: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AiException(providerId, FailureKind.INTERRUPTED, "NDJSON 流式调用被中断", e);
+        }
+    }
+
     /** 按 HTTP 状态码分类失败。 */
     public static FailureKind classify(int status) {
         if (status == 401 || status == 403) {
