@@ -80,6 +80,7 @@
         <module>spring-boot3-brick-bootkit-protocol</module>
         <module>spring-boot3-brick-bootkit-adapter-modbus</module>
         <module>spring-boot3-brick-bootkit-transport-mqtt</module>
+        <module>spring-boot3-brick-bootkit-ai</module>
     </modules>
 
     <properties>
