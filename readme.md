@@ -1167,7 +1167,9 @@ plugin:
 - SLF4J 在一个 JVM 内只有一个全局 `LoggerFactory` 绑定；因此 `org/slf4j/**`、`ch/qos/logback/**` 与主应用同源加载，所有插件共享同一套日志实现与上下文。
 - 插件级日志隔离有两种互补手段：
   - 归属过滤：`PluginLogger` 注入 MDC 键 `plugin.id`，Web 控制台“插件日志”按该关键字过滤主应用日志文件（`logging.file.name` / `logging.file.path` / `logs/*.log`）。
-  - 独立文件：当 `plugin-follow-log=false`（默认）时，框架在该插件启动（`PluginLaunchInvolved.after`）向**共享** logback 上下文追加一个 `additive` 的文件 appender，把该插件包名下的日志额外写入 `logs/plugins/<pluginId>.log`；停止/热重载（`close`）时按同名先卸载再挂载，幂等且不叠加，日志仍会向上冒泡到主应用 root（不影响控制台与“日志查看”）。
+  - 独立文件：当 `plugin-follow-log=false`（默认，即独立日志**默认开启**）时，框架在该插件启动（`PluginLaunchInvolved.after`）向**共享** logback 上下文追加一个**滚动**文件 appender（按天+按大小，默认 10MB/文件、保留 7 天、总量 1GB），把该插件包名下的日志写入 `<logDir>/plugins/<pluginId>.log`（`logDir` 优先取宿主 `logging.file.path`，否则 `logging.file.name` 所在目录，再否则工作目录）。停止/热重载（`close`/`failure`）时按同名先卸载再挂载并恢复默认冒泡，幂等且不叠加。
+  - 默认 **additive**：日志同时向上冒泡到主应用 root，控制台聚合与“按 `plugin.id` 过滤的日志查看”不受影响。如需**排他模式**（插件包日志只进独立文件、不再进主应用 root/控制台），设置 `plugin.log-exclusive=true`（宿主环境动态读取，非绑定配置项）；代价是控制台“日志查看”看不到该插件日志，仅适合明确要物理隔离的场景。
+  - 关闭独立文件：设 `plugin-follow-log=true`（只跟随主应用日志，不产出插件独立文件）。
 - 该模型在 Spring Boot 3.5 的日志自动配置下稳定可用；若强行让每个插件使用独立的 `LoggerContext`/重设 root，会重复初始化共享的 logback 全局上下文并覆盖主应用日志配置。
 - 如需“真正独立”的日志栈（独立进程、独立配置、互不影响），请使用分布式插件能力（`RemotePlugin` / Worker 独立 JVM），详见 [doc/6.分布式插件(RemotePlugin).md](doc/6.分布式插件(RemotePlugin).md)。
 

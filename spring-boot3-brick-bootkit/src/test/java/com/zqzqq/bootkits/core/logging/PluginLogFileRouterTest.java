@@ -21,6 +21,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.Appender;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
@@ -68,7 +69,7 @@ class PluginLogFileRouterTest {
         String appenderName = "brick-plugin-file-" + pluginId;
 
         try {
-            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile, true));
 
             Logger pluginLogger = context.getLogger(pkg + ".Service");
             pluginLogger.setLevel(Level.INFO);
@@ -96,8 +97,8 @@ class PluginLogFileRouterTest {
         String appenderName = "brick-plugin-file-" + pluginId;
 
         try {
-            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
-            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile, true));
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile, true));
 
             Logger logger = context.getLogger(pkg);
             logger.setLevel(Level.INFO);
@@ -124,7 +125,7 @@ class PluginLogFileRouterTest {
         File pluginFile = tempDir.resolve(pluginId + ".log").toFile();
 
         try {
-            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile, true));
             Logger logger = context.getLogger(pkg);
             logger.setLevel(Level.INFO);
             logger.info("before-detach");
@@ -139,6 +140,45 @@ class PluginLogFileRouterTest {
             assertFalse(content.contains("after-detach"), "detach 后不应再写入插件文件");
         } finally {
             PluginLogFileRouter.detach(context, pluginId, pkg);
+            context.getLogger(pkg).detachAndStopAllAppenders();
+        }
+    }
+
+    @Test
+    void exclusiveModeSuppressesRootAndRestoresOnDetach() throws Exception {
+        Object factory = LoggerFactory.getILoggerFactory();
+        assumeTrue(factory instanceof LoggerContext, "运行期非 logback 上下文, 跳过");
+        LoggerContext context = (LoggerContext) factory;
+
+        String pluginId = "x-" + UUID.randomUUID();
+        String pkg = "com.zqzqq.bootkits.test." + pluginId.replace('-', '_');
+        File pluginFile = tempDir.resolve(pluginId + ".log").toFile();
+
+        Logger root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> rootCapture = new ListAppender<>();
+        rootCapture.setContext(context);
+        rootCapture.setName("root-capture-" + pluginId);
+        rootCapture.start();
+        root.addAppender(rootCapture);
+
+        try {
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile, false), "排他模式应挂载成功");
+            Logger logger = context.getLogger(pkg);
+            logger.setLevel(Level.INFO);
+            logger.info("only-plugin");
+            assertTrue(Files.readString(pluginFile.toPath()).contains("only-plugin"),
+                    "排他模式下插件文件应写入");
+            assertEquals(0, rootCapture.list.stream().filter(e -> "only-plugin".equals(e.getFormattedMessage())).count(),
+                    "排他模式下主应用 root 不应收到该日志");
+
+            assertTrue(PluginLogFileRouter.detach(context, pluginId, pkg));
+            assertTrue(logger.isAdditive(), "detach 应恢复默认冒泡");
+            logger.info("after-detach");
+            assertEquals(1, rootCapture.list.stream().filter(e -> "after-detach".equals(e.getFormattedMessage())).count(),
+                    "detach 后应恢复向上冒泡");
+        } finally {
+            root.detachAppender(rootCapture);
+            rootCapture.stop();
             context.getLogger(pkg).detachAndStopAllAppenders();
         }
     }

@@ -111,9 +111,13 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
                 return;
             }
             File baseDir = resolveLogBaseDir();
-            if (PluginLogFileRouter.attachTo(descriptor.getPluginId(), loggerName, baseDir)) {
-                log.debug("已为插件[{}]挂载独立日志文件, logger={}, baseDir={}",
-                        descriptor.getPluginId(), loggerName, baseDir);
+            // 排他模式(可选): plugin.log-exclusive=true 时插件包日志只进独立文件, 不再冒泡到主应用 root。
+            // 默认 additive, 保留控制台聚合与按 plugin.id 过滤的日志查看。动态读取, 不新增绑定配置字段。
+            boolean exclusive = environment != null
+                    && Boolean.parseBoolean(environment.getProperty("plugin.log-exclusive", "false"));
+            if (PluginLogFileRouter.attachTo(descriptor.getPluginId(), loggerName, baseDir, !exclusive)) {
+                log.debug("已为插件[{}]挂载独立日志文件, logger={}, baseDir={}, exclusive={}",
+                        descriptor.getPluginId(), loggerName, baseDir, exclusive);
             }
         } catch (Exception e) {
             log.warn("挂载插件独立日志文件失败: {}", e.getMessage());

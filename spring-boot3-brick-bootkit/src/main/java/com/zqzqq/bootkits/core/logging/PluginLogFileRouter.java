@@ -97,14 +97,24 @@ public final class PluginLogFileRouter {
         return logFileIn(new File(base), pluginId);
     }
 
-    /** 使用默认 {@link LoggerFactory} 绑定 + 系统属性推导目录挂载（standalone/无宿主场景）。 */
+    /** 使用默认 LoggerFactory 绑定 + 系统属性推导目录挂载（standalone/无宿主场景），默认 additive。 */
     public static boolean attachDefault(String pluginId, String loggerName) {
-        return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, resolveLogFile(pluginId));
+        return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, resolveLogFile(pluginId), true);
     }
 
-    /** 使用默认 LoggerFactory 绑定 + 宿主日志基目录挂载（主应用隔离加载场景）。 */
+    /** 使用默认 LoggerFactory 绑定 + 宿主日志基目录挂载（主应用隔离加载场景），默认 additive。 */
     public static boolean attachTo(String pluginId, String loggerName, File baseDir) {
-        return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, logFileIn(baseDir, pluginId));
+        return attachTo(pluginId, loggerName, baseDir, true);
+    }
+
+    /**
+     * 宿主基目录 + 显式 additive 语义挂载。
+     *
+     * @param additive true=插件日志同时冒泡到主应用 root（默认，保留控制台聚合/日志查看）；
+     *                 false=排他模式，插件包日志仅进其独立文件（主应用 root 不再收到）
+     */
+    public static boolean attachTo(String pluginId, String loggerName, File baseDir, boolean additive) {
+        return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, logFileIn(baseDir, pluginId), additive);
     }
 
     public static boolean detachDefault(String pluginId, String loggerName) {
@@ -112,9 +122,12 @@ public final class PluginLogFileRouter {
     }
 
     /**
-     * 幂等挂载：先移除同名旧 appender，再向 {@code loggerName} 追加滚动文件 appender（additive）。
+     * 幂等挂载：先移除同名旧 appender，再向 {@code loggerName} 追加滚动文件 appender。
+     *
+     * @param additive 是否同时向上冒泡到主应用 root
      */
-    public static boolean attach(ILoggerFactory factory, String pluginId, String loggerName, File logFile) {
+    public static boolean attach(ILoggerFactory factory, String pluginId, String loggerName, File logFile,
+                                 boolean additive) {
         if (!(factory instanceof LoggerContext) || isBlank(pluginId) || isBlank(loggerName) || logFile == null) {
             return false;
         }
@@ -152,8 +165,9 @@ public final class PluginLogFileRouter {
             }
 
             logger.addAppender(appender);
-            // 保持向上冒泡, 不改变主应用 root/控制台/日志查看行为
-            logger.setAdditive(true);
+            // additive=true 时保持向上冒泡到主应用 root(控制台/主日志/日志查看不受影响);
+            // additive=false 为排他模式, 插件包日志只进独立文件
+            logger.setAdditive(additive);
             return true;
         } catch (Throwable e) {
             return false;
@@ -161,7 +175,8 @@ public final class PluginLogFileRouter {
     }
 
     /**
-     * 卸载 appender 并停止其生命周期, 避免热重载重复挂载或文件句柄泄漏。
+     * 卸载 appender 并停止其生命周期, 同时恢复该 logger 的默认冒泡行为,
+     * 避免排他模式残留导致插件停止后该包日志仍被抑制。
      */
     public static boolean detach(ILoggerFactory factory, String pluginId, String loggerName) {
         if (!(factory instanceof LoggerContext) || isBlank(pluginId) || isBlank(loggerName)) {
@@ -169,7 +184,10 @@ public final class PluginLogFileRouter {
         }
         try {
             Logger logger = ((LoggerContext) factory).getLogger(loggerName);
-            return removeAppender(logger, APPENDER_PREFIX + sanitize(pluginId));
+            boolean removed = removeAppender(logger, APPENDER_PREFIX + sanitize(pluginId));
+            // 无论是否命中 appender, 都恢复默认冒泡, 防止排他残留
+            logger.setAdditive(true);
+            return removed;
         } catch (Throwable e) {
             return false;
         }
