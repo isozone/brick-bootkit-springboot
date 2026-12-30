@@ -21,7 +21,9 @@ import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.encoder.PatternLayoutEncoder;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.Appender;
-import ch.qos.logback.core.FileAppender;
+import ch.qos.logback.core.rolling.RollingFileAppender;
+import ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy;
+import ch.qos.logback.core.util.FileSize;
 import org.slf4j.ILoggerFactory;
 import org.slf4j.LoggerFactory;
 
@@ -32,10 +34,11 @@ import java.io.File;
  *
  * <p>在“日志类与主应用同源”的模型下（见 {@code DefaultMainResourcePatternDefiner}），SLF4J 一个 JVM 只有一个全局
  * {@code LoggerContext}。本路由不创建独立后端，而是向<b>共享</b>的 logback 上下文，为某个插件的<b>包名 logger</b>
- * 追加一个可命名的滚动文件 appender，使该插件的日志“额外”写入自己的物理文件；由于 {@code additive=true}，日志仍会
- * 正常向上冒泡到主应用 root（控制台 / 主日志文件 / 控制台“日志查看”按 {@code plugin.id} 过滤的机制完全不受影响）。</p>
+ * 追加一个可命名的<b>滚动</b>文件 appender，使该插件的日志“额外”写入自己的物理文件；由于 {@code additive=true}，日志
+ * 仍会正常向上冒泡到主应用 root（控制台 / 主日志文件 / 控制台“日志查看”按 {@code plugin.id} 过滤的机制不受影响）。</p>
  *
- * <p>attach 幂等（先 detach 再挂），close 时 detach，可安全用于热重载。所有方法吞掉异常并返回布尔，
+ * <p>滚动策略：按天 + 按大小切割（默认 10MB/文件、保留 7 天、总量上限 1GB），避免无限增长。
+ * attach 幂等（先 detach 再挂），close 时 detach，可安全用于热重载。所有方法吞掉异常并返回布尔，
  * 绝不影响插件启动/停止主流程。</p>
  *
  * @author brick-bootkit
@@ -46,21 +49,38 @@ public final class PluginLogFileRouter {
     static final String APPENDER_PREFIX = "brick-plugin-file-";
     private static final String DEFAULT_PATTERN =
             "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{40} plugin.id=%X{plugin.id} - %msg%n";
+    private static final String DEFAULT_MAX_FILE_SIZE = "10MB";
+    private static final int DEFAULT_MAX_HISTORY = 7;
+    private static final String DEFAULT_TOTAL_SIZE_CAP = "1GB";
 
     private PluginLogFileRouter() {
     }
 
     /**
-     * 依据标准 Spring Boot 日志属性推导插件日志目录，回退到工作目录下的 {@code logs}。
+     * 在给定基目录下解析插件日志文件：{@code <baseDir>/plugins/<pluginId>.log}。
+     *
+     * @param baseDir 日志基目录（由宿主环境决定，如 logging.file.path）
+     * @param pluginId 插件 id
+     * @return 目标文件；参数非法或目录创建失败返回 null
+     */
+    public static File logFileIn(File baseDir, String pluginId) {
+        if (baseDir == null || pluginId == null || pluginId.trim().isEmpty()) {
+            return null;
+        }
+        File dir = new File(baseDir, "plugins");
+        if (!dir.exists() && !dir.mkdirs()) {
+            return null;
+        }
+        return new File(dir, sanitize(pluginId) + ".log");
+    }
+
+    /**
+     * 依据标准 Spring Boot 日志属性（JVM 系统属性）推导插件日志文件，供无宿主环境（standalone/测试）回退使用。
      *
      * @param pluginId 插件 id
      * @return 目标日志文件；无法确定时返回 null
      */
     public static File resolveLogFile(String pluginId) {
-        if (pluginId == null || pluginId.trim().isEmpty()) {
-            return null;
-        }
-        String safeId = sanitize(pluginId);
         String base = System.getProperty("logging.file.path");
         if (isBlank(base)) {
             String name = System.getProperty("logging.file.name");
@@ -74,20 +94,17 @@ public final class PluginLogFileRouter {
         if (isBlank(base)) {
             base = new File("").getAbsolutePath() + File.separator + "logs";
         }
-        File dir = new File(base, "plugins");
-        if (!dir.exists() && !dir.mkdirs()) {
-            return null;
-        }
-        return new File(dir, safeId + ".log");
+        return logFileIn(new File(base), pluginId);
     }
 
-    /**
-     * 使用默认 {@link LoggerFactory} 绑定挂载插件日志文件 appender。
-     *
-     * @return 是否成功挂载（非 logback 上下文或异常返回 false）
-     */
+    /** 使用默认 {@link LoggerFactory} 绑定 + 系统属性推导目录挂载（standalone/无宿主场景）。 */
     public static boolean attachDefault(String pluginId, String loggerName) {
         return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, resolveLogFile(pluginId));
+    }
+
+    /** 使用默认 LoggerFactory 绑定 + 宿主日志基目录挂载（主应用隔离加载场景）。 */
+    public static boolean attachTo(String pluginId, String loggerName, File baseDir) {
+        return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, logFileIn(baseDir, pluginId));
     }
 
     public static boolean detachDefault(String pluginId, String loggerName) {
@@ -112,12 +129,22 @@ public final class PluginLogFileRouter {
             encoder.setPattern(DEFAULT_PATTERN);
             encoder.start();
 
-            FileAppender<ILoggingEvent> appender = new FileAppender<>();
+            RollingFileAppender<ILoggingEvent> appender = new RollingFileAppender<>();
             appender.setContext(context);
             appender.setName(appenderName);
             appender.setFile(logFile.getAbsolutePath());
             appender.setAppend(true);
             appender.setImmediateFlush(true);
+
+            SizeAndTimeBasedRollingPolicy<ILoggingEvent> policy = new SizeAndTimeBasedRollingPolicy<>();
+            policy.setContext(context);
+            policy.setParent(appender);
+            policy.setFileNamePattern(logFile.getAbsolutePath() + ".%d{yyyy-MM-dd}.%i.log");
+            policy.setMaxFileSize(FileSize.valueOf(DEFAULT_MAX_FILE_SIZE));
+            policy.setMaxHistory(DEFAULT_MAX_HISTORY);
+            policy.setTotalSizeCap(FileSize.valueOf(DEFAULT_TOTAL_SIZE_CAP));
+            policy.start();
+            appender.setRollingPolicy(policy);
             appender.setEncoder(encoder);
             appender.start();
             if (!appender.isStarted()) {

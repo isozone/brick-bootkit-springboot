@@ -113,7 +113,6 @@
                                     <mainConfig>
                                         <mainClass>com.example.plugin.TemplatePluginBootstrap</mainClass>
                                         <packageType>jar</packageType>
-                                        <developmentMode>isolation</developmentMode>
                                         <executableMain>true</executableMain>
                                         <fileName>${project.artifactId}-${project.version}-standalone</fileName>
                                     </mainConfig>

@@ -34,7 +34,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.core.env.Environment;
 
+import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,10 +54,12 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
     private static final Logger log = LoggerFactory.getLogger(DefaultPluginLaunchInvolved.class);
 
     private IntegrationConfiguration configuration;
+    private Environment environment;
 
     @Override
     public void initialize(GenericApplicationContext applicationContext, IntegrationConfiguration configuration) {
         this.configuration = configuration;
+        this.environment = applicationContext == null ? null : applicationContext.getEnvironment();
     }
 
     @Override
@@ -85,8 +89,16 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
         detachPluginLogFile(pluginId, descriptor);
     }
 
+    @Override
+    public void failure(PluginInsideInfo pluginInsideInfo, ClassLoader classLoader, Throwable throwable) throws Exception {
+        // 启动半路失败也要卸载可能已挂载的独立日志 appender, 避免句柄泄漏
+        detachPluginLogFile(pluginInsideInfo.getPluginDescriptor().getPluginId(),
+                pluginInsideInfo.getPluginDescriptor());
+    }
+
     /**
      * 当插件日志不跟随主应用时, 额外为其包名 logger 挂载一份独立滚动日志文件。
+     * 日志基目录优先取宿主 {@code logging.file.path} / {@code logging.file.name} 所在目录, 回退 {@code ./logs}。
      * 失败静默, 不影响插件启动。
      */
     private void attachPluginLogFile(PluginInsideInfo pluginInsideInfo, InsidePluginDescriptor descriptor) {
@@ -98,12 +110,32 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
             if (loggerName == null) {
                 return;
             }
-            if (PluginLogFileRouter.attachDefault(descriptor.getPluginId(), loggerName)) {
-                log.debug("已为插件[{}]挂载独立日志文件, logger={}", descriptor.getPluginId(), loggerName);
+            File baseDir = resolveLogBaseDir();
+            if (PluginLogFileRouter.attachTo(descriptor.getPluginId(), loggerName, baseDir)) {
+                log.debug("已为插件[{}]挂载独立日志文件, logger={}, baseDir={}",
+                        descriptor.getPluginId(), loggerName, baseDir);
             }
         } catch (Exception e) {
             log.warn("挂载插件独立日志文件失败: {}", e.getMessage());
         }
+    }
+
+    /** 从宿主环境推导日志基目录。 */
+    private File resolveLogBaseDir() {
+        if (environment != null) {
+            String path = environment.getProperty("logging.file.path");
+            if (!ObjectUtils.isEmpty(path)) {
+                return new File(path);
+            }
+            String name = environment.getProperty("logging.file.name");
+            if (!ObjectUtils.isEmpty(name)) {
+                File parent = new File(name).getAbsoluteFile().getParentFile();
+                if (parent != null) {
+                    return parent;
+                }
+            }
+        }
+        return new File("").getAbsoluteFile();
     }
 
     private void detachPluginLogFile(String pluginId, InsidePluginDescriptor descriptor) {

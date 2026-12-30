@@ -258,7 +258,8 @@ if [ -f "$KITV_FILE" ]; then
   EXPECTED_KIT="$(tr -d '[:space:]' < "$KITV_FILE")"
   echo "[version] single source = $EXPECTED_KIT"
   drift=0
-  for pom in "$ROOT"/templates/*/pom.xml; do
+  for pom in "$ROOT"/templates/*/pom.xml "$ROOT"/report-plugin/pom.xml; do
+    [ -f "$pom" ] || continue
     v="$(grep -oE '<brick-bootkit.version>[^<]+</brick-bootkit.version>' "$pom" | head -n1 | sed -E 's/<[^>]+>//g')"
     if [ "$v" != "$EXPECTED_KIT" ]; then
       drift=1

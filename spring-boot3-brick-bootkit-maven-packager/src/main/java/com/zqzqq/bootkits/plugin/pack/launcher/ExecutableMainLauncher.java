@@ -98,7 +98,10 @@ public final class ExecutableMainLauncher {
         List<String> command = buildCommand(javaBinary, jarPath, tempDir.toString(),
                 startClass.trim(), currentVmArguments(), args);
 
-        Process process = new ProcessBuilder(command).inheritIO().start();
+        ProcessBuilder builder = new ProcessBuilder(command).inheritIO();
+        // 强制独立(oneself)：剥离会改变模式的宿主环境/系统属性, 避免 ambient developmentMode 串入子进程
+        builder.environment().remove("PLUGIN_DEVELOPMENT_MODE");
+        Process process = builder.start();
         final Process child = process;
         Thread shutdownHook = new Thread(child::destroy);
         Runtime.getRuntime().addShutdownHook(shutdownHook);
@@ -142,6 +145,10 @@ public final class ExecutableMainLauncher {
                     continue;
                 }
                 if (isEmbeddedClasspathArg(vmArg)) {
+                    continue;
+                }
+                // 剥离 ambient developmentMode, 保证子进程走 oneself 独立模式
+                if (isDevelopmentModeProp(vmArg)) {
                     continue;
                 }
                 command.add(vmArg);
@@ -306,5 +313,21 @@ public final class ExecutableMainLauncher {
     /** 形如 {@code -cp=value} / {@code -classpath=value}：单 token 形式, 直接剔除。 */
     private static boolean isEmbeddedClasspathArg(String arg) {
         return arg.startsWith("-cp=") || arg.startsWith("-classpath=");
+    }
+
+    /**
+     * 判断是否为 developmentMode 相关的 {@code -D} 系统属性 token, 独立子进程需剔除以保证 oneself。
+     * 覆盖 {@code plugin.developmentMode} / {@code spring-boot3-brick-bootkit.developmentMode} / {@code developmentMode}。
+     */
+    static boolean isDevelopmentModeProp(String arg) {
+        if (arg == null || !arg.startsWith("-D")) {
+            return false;
+        }
+        String body = arg.substring(2);
+        int eq = body.indexOf('=');
+        String key = (eq >= 0 ? body.substring(0, eq) : body).trim();
+        return "plugin.developmentMode".equals(key)
+                || "spring-boot3-brick-bootkit.developmentMode".equals(key)
+                || "developmentMode".equals(key);
     }
 }

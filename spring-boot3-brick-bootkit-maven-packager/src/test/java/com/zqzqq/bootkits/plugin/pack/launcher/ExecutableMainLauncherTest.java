@@ -79,6 +79,30 @@ class ExecutableMainLauncherTest {
     }
 
     @Test
+    void buildCommandStripsAmbientDevelopmentMode() {
+        List<String> vmArgs = Arrays.asList(
+                "-Dplugin.developmentMode=isolation",
+                "-Dspring-boot3-brick-bootkit.developmentMode=coexist",
+                "-DdevelopmentMode=coexist",
+                "-Dkeep.me=1");
+        List<String> command = ExecutableMainLauncher.buildCommand(
+                "java", "/apps/a-standalone.jar", "/tmp/lib", "com.x.Bootstrap",
+                vmArgs, new String[]{});
+        assertFalse(command.contains("-Dplugin.developmentMode=isolation"));
+        assertFalse(command.contains("-Dspring-boot3-brick-bootkit.developmentMode=coexist"));
+        assertFalse(command.contains("-DdevelopmentMode=coexist"));
+        assertTrue(command.contains("-Dkeep.me=1"), "无关系统属性应保留");
+    }
+
+    @Test
+    void isDevelopmentModePropDetectsKeys() {
+        assertTrue(ExecutableMainLauncher.isDevelopmentModeProp("-Dplugin.developmentMode=x"));
+        assertTrue(ExecutableMainLauncher.isDevelopmentModeProp("-DdevelopmentMode"));
+        assertFalse(ExecutableMainLauncher.isDevelopmentModeProp("-Dother=value"));
+        assertFalse(ExecutableMainLauncher.isDevelopmentModeProp("-Xmx256m"));
+    }
+
+    @Test
     void stableKeyIsDeterministicAndJarSpecific() throws Exception {
         String a1 = ExecutableMainLauncher.stableKey("/apps/demo-standalone.jar");
         String a2 = ExecutableMainLauncher.stableKey("/apps/demo-standalone.jar");

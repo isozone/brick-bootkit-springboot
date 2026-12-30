@@ -145,19 +145,11 @@ class PluginLogFileRouterTest {
 
     @Test
     void resolveLogFileSanitizesAndUsesPluginsSubdir() throws Exception {
-        String original = System.getProperty("logging.file.path");
-        System.setProperty("logging.file.path", tempDir.toString());
-        try {
-            File file = PluginLogFileRouter.resolveLogFile("demo/plugin:1.0");
-            assertTrue(file.getName().endsWith(".log"));
-            assertFalse(file.getName().contains("/"), "文件名应清洗分隔符");
-            assertTrue(file.getAbsolutePath().contains("plugins"), "应落在日志目录下的 plugins 子目录");
-        } finally {
-            if (original == null) {
-                System.clearProperty("logging.file.path");
-            } else {
-                System.setProperty("logging.file.path", original);
-            }
-        }
+        File base = tempDir.resolve("base").toFile();
+        File file = PluginLogFileRouter.logFileIn(base, "demo/plugin:1.0");
+        assertTrue(file.getName().endsWith(".log"));
+        assertFalse(file.getName().contains("/"), "文件名应清洗分隔符");
+        assertTrue(file.getAbsolutePath().contains("plugins"), "应落在基目录下的 plugins 子目录");
+        assertTrue(base.toPath().resolve("plugins").toFile().exists(), "plugins 子目录应被创建");
     }
 }

@@ -93,6 +93,10 @@ public class MainRepackager implements Repackager {
     }
 
     private void setDevelopmentMode() throws MojoFailureException {
+        // 可执行 fat jar 由 launcher 以 java -cp 子进程走 oneself 模式, 不依赖 Development-Mode, 无需强制解析
+        if (mainConfig.isExecutableMain()) {
+            return;
+        }
         String developmentMode = mainConfig.getDevelopmentMode();
         if (!ObjectUtils.isEmpty(developmentMode)) {
             return;

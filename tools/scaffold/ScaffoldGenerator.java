@@ -626,9 +626,8 @@ public class ScaffoldGenerator {
         sb.append("                                    <mode>main</mode>\n");
         sb.append("                                    <mainConfig>\n");
         sb.append("                                        <mainClass>").append(basePackage).append(".plugin.").append(pluginClassName).append("</mainClass>\n");
-        sb.append("                                        <packageType>jar</packageType>\n");
-        sb.append("                                        <developmentMode>isolation</developmentMode>\n");
-        sb.append("                                        <executableMain>true</executableMain>\n");
+                                        sb.append("                                        <packageType>jar</packageType>\n");
+                                        sb.append("                                        <executableMain>true</executableMain>\n");
         sb.append("                                        <fileName>${project.artifactId}-${project.version}-standalone</fileName>\n");
         sb.append("                                    </mainConfig>\n");
         sb.append("                                </configuration>\n");
