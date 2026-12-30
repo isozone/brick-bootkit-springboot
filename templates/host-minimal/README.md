@@ -15,6 +15,24 @@
 - 最小 `application.yml`
 - 标准 `@SpringBootApplication`
 
+## 构建与启动
+
+```bash
+mvn clean package
+java -jar target/brick-bootkit-host-minimal-1.0.0-SNAPSHOT-repackage.jar
+```
+
+主程序入口实现 `SpringBootstrap` 并通过 `SpringMainBootstrap` 启动，打包器会生成带 `ProdLauncher` 的主程序包。默认 `developmentMode=isolation`。
+
+将插件 `*-repackage.jar` 放入 `plugin.pluginPath`（默认 `./plugins`）后重启主应用即可加载。生产环境请确保：
+
+```yaml
+plugin:
+  runMode: prod
+  pluginPath:
+    - ./plugins
+```
+
 ## 首次启动后建议执行
 
 ```text

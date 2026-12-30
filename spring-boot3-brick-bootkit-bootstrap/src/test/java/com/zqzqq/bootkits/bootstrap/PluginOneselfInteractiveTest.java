@@ -24,13 +24,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Writer;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Properties;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -107,6 +111,52 @@ class PluginOneselfInteractiveTest {
 
         assertEquals("meta-plugin", descriptor.getPluginId());
         assertEquals("9.9.9", descriptor.getPluginVersion());
+    }
+
+    @Test
+    void shouldResolveMetaInfFromJarLayout() throws Exception {
+        Path jarFile = Files.createTempFile("standalone-plugin-", ".jar");
+        try {
+            // PLUGIN.META 内容
+            Properties properties = new Properties();
+            properties.setProperty("plugin.id", "jar-plugin");
+            properties.setProperty("plugin.version", "3.2.1");
+            properties.setProperty("plugin.bootstrapClass", StandaloneBootstrap.class.getName());
+            java.io.ByteArrayOutputStream metaBytes = new java.io.ByteArrayOutputStream();
+            try (Writer metaWriter = new java.io.OutputStreamWriter(metaBytes, StandardCharsets.UTF_8)) {
+                properties.store(metaWriter, "meta");
+            }
+
+            // 类文件字节（嵌套类）
+            String classResource = "/" + StandaloneBootstrap.class.getName().replace('.', '/') + ".class";
+            byte[] classBytes;
+            try (InputStream in = PluginOneselfInteractiveTest.class.getResourceAsStream(classResource)) {
+                assertNotNull(in, "test class bytes not found for " + classResource);
+                classBytes = in.readAllBytes();
+            }
+
+            try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(jarFile))) {
+                jos.putNextEntry(new JarEntry("META-INF/PLUGIN.META"));
+                jos.write(metaBytes.toByteArray());
+                jos.closeEntry();
+                jos.putNextEntry(new JarEntry(StandaloneBootstrap.class.getName().replace('.', '/') + ".class"));
+                jos.write(classBytes);
+                jos.closeEntry();
+            }
+
+            // 独立加载 jar 内的类（父加载器为 platform，避免命中 test-classes），
+            // 此时 runnerClass.getResourceAsStream("/META-INF/PLUGIN.META") 走 jar 布局分支。
+            URL jarUrl = jarFile.toUri().toURL();
+            try (URLClassLoader classLoader = new URLClassLoader(new URL[]{jarUrl}, ClassLoader.getPlatformClassLoader())) {
+                Class<?> loaded = classLoader.loadClass(StandaloneBootstrap.class.getName());
+                PluginOneselfInteractive interactive = new PluginOneselfInteractive(loaded);
+                InsidePluginDescriptor descriptor = interactive.getPluginDescriptor();
+                assertEquals("jar-plugin", descriptor.getPluginId());
+                assertEquals("3.2.1", descriptor.getPluginVersion());
+            }
+        } finally {
+            Files.deleteIfExists(jarFile);
+        }
     }
 
     private static Path resolveTestPluginMetaPath() throws Exception {

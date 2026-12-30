@@ -51,12 +51,10 @@ public class DefaultMainResourcePatternDefiner extends JavaMainResourcePatternDe
     public static final String SPRING_REPLACEMENTS_RESOURCE_LOCATION_PATTERN = "META-INF/spring/*.replacements";
 
     private final String mainPackage;
-    private final IntegrationConfiguration configuration;
     private final ApplicationContext applicationContext;
 
     public DefaultMainResourcePatternDefiner(IntegrationConfiguration configuration, ApplicationContext applicationContext) {
         this.mainPackage = configuration.mainPackage();
-        this.configuration = configuration;
         this.applicationContext = applicationContext;
     }
 
@@ -74,6 +72,7 @@ public class DefaultMainResourcePatternDefiner extends JavaMainResourcePatternDe
 
         addIdea(includeResourcePatterns);
         addLog(includeResourcePatterns);
+        addAop(includeResourcePatterns);
 
         // add extension
         List<MainResourcePatternDefiner> extensionPatternDefiners = getExtensionPatternDefiners();
@@ -166,10 +165,18 @@ public class DefaultMainResourcePatternDefiner extends JavaMainResourcePatternDe
     }
 
     protected void addLog(Set<String> patterns) {
-        if(Boolean.FALSE.equals(configuration.pluginFollowLog())){
-            return;
-        }
+        // 日志 API/实现必须与主应用同源，否则 ServiceLoader 会出现 Configurator “not a subtype”。
+        // pluginFollowLog 只决定插件日志是否输出到主应用日志，不改变类加载身份。
         patterns.add("org/slf4j/**");
+        patterns.add("ch/qos/logback/**");
+    }
+
+    /**
+     * Spring AOP 由主应用加载，AspectJ 注解/切面类需与主应用同源；
+     * 主应用未提供时，插件自带依赖会回退到自身加载（standalone 场景可用）。
+     */
+    protected void addAop(Set<String> patterns) {
+        patterns.add("org/aspectj/**");
     }
 
 

@@ -67,4 +67,15 @@ public class MainConfig {
      */
     private String developmentMode;
 
+    /**
+     * 是否产出“以插件主类为 Main-Class 的可执行 fat jar”。
+     * <p>
+     * true 时：由轻量 launcher 解出内嵌依赖并调用 {@code Start-Class}（{@link #mainClass}），
+     * 从而支持 {@code java -jar xxx.jar} 以 oneself（独立）模式启动真实内嵌容器；
+     * 不再写入 {@code Development-Mode}（独立运行不依赖 ProdLauncher 的 isolation/coexist 类加载）。
+     * </p>
+     * false（默认）时：维持既有行为，Main-Class = SpringMainProdBootstrap，走 ProdLauncher。
+     */
+    private boolean executableMain;
+
 }

@@ -35,12 +35,12 @@ import com.zqzqq.bootkits.spring.extract.DefaultOpExtractFactory;
 import com.zqzqq.bootkits.spring.extract.OpExtractFactory;
 import com.zqzqq.bootkits.spring.invoke.DefaultInvokeSupperCache;
 import com.zqzqq.bootkits.spring.invoke.InvokeSupperCache;
-import com.zqzqq.bootkits.utils.FilesUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URL;
 import java.lang.reflect.Method;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Properties;
@@ -119,22 +119,16 @@ public class PluginOneselfInteractive implements PluginInteractive {
     }
 
     private PluginInsideInfo createPluginInsideInfo() {
-        EmptyPluginDescriptorDecrypt descriptorDecrypt = new EmptyPluginDescriptorDecrypt();
-        try (PluginDescriptorLoader pluginDescriptorLoader = new DevPluginDescriptorLoader(descriptorDecrypt)) {
-            Class<?> runnerClass = getRunnerClass();
-            Path classesPath = resolveClassesPath(runnerClass);
-            Path metaInfPath = Paths.get(FilesUtils.joiningFilePath(classesPath.toString(), PackageStructure.META_INF_NAME));
-
-            InsidePluginDescriptor pluginDescriptor = pluginDescriptorLoader.load(metaInfPath);
-            if (pluginDescriptor != null) {
-                return new DefaultPluginInsideInfo(pluginDescriptor);
-            }
-
-            log.warn("No PLUGIN.META found under [{}], fallback to standalone descriptor.", metaInfPath);
-            return new DefaultPluginInsideInfo(createFallbackDescriptor(runnerClass, metaInfPath));
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        Class<?> runnerClass = getRunnerClass();
+        InsidePluginDescriptor descriptor = loadFromFileLayout(runnerClass);
+        if (descriptor == null) {
+            descriptor = loadFromResource(runnerClass);
         }
+        if (descriptor != null) {
+            return new DefaultPluginInsideInfo(descriptor);
+        }
+        log.warn("No PLUGIN.META resolved for standalone plugin [{}], fallback to standalone descriptor.", runnerClass.getName());
+        return new DefaultPluginInsideInfo(createFallbackDescriptor(runnerClass, fallbackMetaInfPath(runnerClass)));
     }
 
     private Class<?> getRunnerClass() {
@@ -144,13 +138,104 @@ public class PluginOneselfInteractive implements PluginInteractive {
         return this.getClass();
     }
 
-    private Path resolveClassesPath(Class<?> runnerClass) throws Exception {
-        URL classesUrl = runnerClass.getResource("/");
-        if (classesUrl == null) {
-            throw new RuntimeException("Can not resolve classes path from " + runnerClass.getName());
+    /**
+     * 目录/开发态布局：从 classes 根的同级 {@code META-INF} 读取 PLUGIN.META（prepare-meta 产物）。
+     * 非 file 协议或读取失败时返回 null，交由后续资源流方式处理。
+     */
+    private InsidePluginDescriptor loadFromFileLayout(Class<?> runnerClass) {
+        try {
+            URL classesUrl = runnerClass.getResource("/");
+            if (classesUrl == null || !"file".equals(classesUrl.getProtocol())) {
+                return null;
+            }
+            Path parent = Paths.get(classesUrl.toURI()).getParent();
+            if (parent == null) {
+                return null;
+            }
+            Path metaInf = parent.resolve(PackageStructure.META_INF_NAME);
+            try (PluginDescriptorLoader loader = new DevPluginDescriptorLoader(new EmptyPluginDescriptorDecrypt())) {
+                return loader.load(metaInf);
+            }
+        } catch (Exception e) {
+            return null;
         }
-        // .../target/classes -> .../target
-        return Paths.get(classesUrl.toURI()).getParent();
+    }
+
+    /**
+     * jar/打包独立运行布局：以 classloader 资源流读取 {@code META-INF/PLUGIN.META}。
+     * 该方式在 {@code java -jar} 下可用，且不依赖 {@code java.io.File}，避免 {@code FileSystemNotFoundException}。
+     */
+    private InsidePluginDescriptor loadFromResource(Class<?> runnerClass) {
+        String[] candidates = new String[]{
+                "/" + PackageStructure.META_INF_NAME + "/" + PackageStructure.PLUGIN_META_NAME,
+                "/classes/" + PackageStructure.META_INF_NAME + "/" + PackageStructure.PLUGIN_META_NAME
+        };
+        for (String path : candidates) {
+            try (InputStream in = runnerClass.getResourceAsStream(path)) {
+                if (in == null) {
+                    continue;
+                }
+                Properties properties = new Properties();
+                properties.load(in);
+                if (properties.isEmpty()) {
+                    continue;
+                }
+                return buildDescriptorFromProperties(runnerClass, properties);
+            } catch (Exception e) {
+                // 尝试下一个候选路径
+            }
+        }
+        return null;
+    }
+
+    private InsidePluginDescriptor buildDescriptorFromProperties(Class<?> runnerClass, Properties properties) {
+        String pluginId = trimToNull(properties.getProperty("plugin.id"));
+        if (pluginId == null) {
+            pluginId = toPluginId(runnerClass.getSimpleName());
+        }
+        String pluginVersion = trimToNull(properties.getProperty("plugin.version"));
+        if (pluginVersion == null) {
+            pluginVersion = "0.0.0-standalone";
+        }
+        String bootstrapClassName = trimToNull(properties.getProperty("plugin.bootstrapClass"));
+        if (bootstrapClassName == null) {
+            bootstrapClassName = runnerClass.getName();
+        }
+
+        DefaultInsidePluginDescriptor descriptor = new DefaultInsidePluginDescriptor(
+                pluginId,
+                pluginVersion,
+                bootstrapClassName,
+                fallbackMetaInfPath(runnerClass)
+        );
+        applyDescriptorSetter(descriptor, "setType", PluginType.class, PluginType.DEV);
+        descriptor.setPluginClassPath("classes");
+        applyDescriptorSetter(descriptor, "setDescription", String.class, trimToNull(properties.getProperty("plugin.description")));
+        applyDescriptorSetter(descriptor, "setProvider", String.class, trimToNull(properties.getProperty("plugin.provider")));
+        descriptor.setProperties(properties);
+        return descriptor;
+    }
+
+    private Path fallbackMetaInfPath(Class<?> runnerClass) {
+        try {
+            URL classesUrl = runnerClass.getResource("/");
+            if (classesUrl != null && "file".equals(classesUrl.getProtocol())) {
+                Path parent = Paths.get(classesUrl.toURI()).getParent();
+                if (parent != null) {
+                    return parent.resolve(PackageStructure.META_INF_NAME);
+                }
+            }
+        } catch (Exception ignore) {
+            // 回退到工作目录
+        }
+        return Paths.get("").toAbsolutePath();
+    }
+
+    private String trimToNull(String value) {
+        if (value == null || "".equals(value.trim())) {
+            return null;
+        }
+        return value.trim();
     }
 
     private InsidePluginDescriptor createFallbackDescriptor(Class<?> runnerClass, Path metaInfPath) {

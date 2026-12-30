@@ -1264,6 +1264,25 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
 </plugin>
 ```
 
+#### 5. 单插件独立生产运行（可执行 fat jar）
+
+插件既可以被主应用加载，也可以打包为独立可执行 jar。`plugin-minimal` 模板已内置 `standalone-prod` profile：
+
+```bash
+mvn -P standalone-prod clean package
+java -jar target/<artifactId>-<version>-standalone.jar
+```
+
+该 profile 使用 `mode=main` + `executableMain=true`，由轻量 launcher 解出内嵌依赖并以标准 `java -cp` 子进程调用插件 main。插件以 oneself 模式启动；存在 Servlet 依赖时会自动启动真实内嵌 Tomcat，可独立对外提供 HTTP。
+
+后台任务不需要 Web 容器时可显式关闭：
+
+```bash
+java -Dplugin.standalone.web=NONE -jar target/<artifactId>-<version>-standalone.jar
+```
+
+> `isolation` / `coexist` 仍用于主应用加载插件；独立 Web 服务请使用上述 `standalone-prod` 可执行包，不要用 `prod` 插件包直接 `java -jar`。
+
 ## 🔧 如何引入
 
 ### 主应用
