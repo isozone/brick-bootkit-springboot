@@ -291,12 +291,6 @@ fi
 
 MIGRATE="$ROOT/tools/migrate/migrate.sh"
 
-# migrate/slice 的 smoke 断言依赖 Linux 原生路径表示(Windows Git Bash 下工具回显 C:\ 形式),
-# 该工具链以 Linux(CI) 为权威目标; 非 Linux 记为 SKIP, 不计失败也不虚报通过。
-if [ "$(uname -s)" != "Linux" ]; then
-  echo "[migrate] SKIP: migrate/slice smoke is Linux-targeted (OS=$(uname -s))"
-else
-
 echo "[migrate] full pipeline on compliant project"
 # 创建一个能通过 preflight 的项目
 mkdir -p "$TMP/okproj/src/main/java/com/demo"/{common,report,web}
@@ -369,8 +363,6 @@ code=$?
 set -e
 if [ "$code" -eq 1 ]; then pass "migrate stops on blocks"; else fail "migrate stops on blocks (got $code)"; fi
 if grep -q '体检未通过' "$TMP/migrate_blk.out"; then pass "migrate reports blocked"; else fail "migrate reports blocked"; fi
-
-fi  # end Linux-gated migrate section
 
 # ------------------------------------------------------------------ summary
 

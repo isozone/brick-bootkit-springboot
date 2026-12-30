@@ -84,11 +84,11 @@ if [ "$code" -eq 2 ]; then
   exit 2
 fi
 
-# 解析 JSON（用 sed/grep 做极简解析）
-BLOCK_COUNT=$(grep -o '"blockCount":[0-9]*' "$TMP/preflight.json" | grep -o '[0-9]*' || echo "0")
-WARN_COUNT=$(grep -o '"warnCount":[0-9]*' "$TMP/preflight.json" | grep -o '[0-9]*' || echo "0")
-ADOPTION=$(grep -o '"adoptionLevel":"[^"]*"' "$TMP/preflight.json" | sed 's/.*"\([^"]*\)".*/\1/' || echo "UNKNOWN")
-MAIN_PKG=$(grep -o '"mainPackage":"[^"]*"' "$TMP/preflight.json" | sed 's/.*"\([^"]*\)".*/\1/' || echo "")
+# 解析 JSON（纯 grep/sed 极简解析, 容忍冒号后空格）
+BLOCK_COUNT=$(grep -oE '"blockCount":[[:space:]]*[0-9]+' "$TMP/preflight.json" | grep -oE '[0-9]+$' | head -n1); BLOCK_COUNT=${BLOCK_COUNT:-0}
+WARN_COUNT=$(grep -oE '"warnCount":[[:space:]]*[0-9]+' "$TMP/preflight.json" | grep -oE '[0-9]+$' | head -n1); WARN_COUNT=${WARN_COUNT:-0}
+ADOPTION=$(grep -oE '"adoptionLevel":[[:space:]]*"[^"]*"' "$TMP/preflight.json" | sed -E 's/.*"([^"]*)"$/\1/' | head -n1); ADOPTION=${ADOPTION:-UNKNOWN}
+MAIN_PKG=$(grep -oE '"mainPackage":[[:space:]]*"[^"]*"' "$TMP/preflight.json" | sed -E 's/.*"([^"]*)"$/\1/' | head -n1); MAIN_PKG=${MAIN_PKG:-}
 
 echo "  阻断项: $BLOCK_COUNT"
 echo "  警告项: $WARN_COUNT"
@@ -129,19 +129,21 @@ if [ "$code" -ne 0 ]; then
   exit 2
 fi
 
-# 提取候选包列表（用 Python 解析 JSON，比纯 bash 可靠）
-python3 -c "
-import json, sys
-try:
-    d = json.load(open('$TMP/slicer.json'))
-    for i, c in enumerate(d.get('candidates', [])):
-        print(f'{i}|{c[\"package\"]}|{c.get(\"score\", 0):.0f}|{c.get(\"classCount\", 0)}|{c.get(\"fanIn\", 0)}|{c.get(\"fanOut\", 0)}')
-except Exception as e:
-    print(f'ERROR|{e}', file=sys.stderr)
-    sys.exit(1)
-" > "$TMP/candidates.txt" 2>&1 || {
+# 提取候选包列表（纯 awk 解析, 不依赖 python, 跨平台一致; candidates 已按评分降序输出）
+awk '
+/"package": "/ {
+  line=$0
+  pkg=line; sub(/^.*"package": "/, "", pkg); sub(/".*$/, "", pkg)
+  sc=line;  sub(/^.*"score": /, "", sc);     sub(/[,}].*$/, "", sc)
+  cc=line;  sub(/^.*"classCount": /, "", cc); sub(/[,}].*$/, "", cc)
+  fi=line;  sub(/^.*"fanIn": /, "", fi);      sub(/[,}].*$/, "", fi)
+  fo=line;  sub(/^.*"fanOut": /, "", fo);     sub(/[,}].*$/, "", fo)
+  if (pkg == "" || pkg ~ /"/) next
+  printf "%d|%s|%.0f|%s|%s|%s\n", idx, pkg, sc, cc, fi, fo
+  idx++
+}
+' "$TMP/slicer.json" > "$TMP/candidates.txt" || {
   echo "解析 slicer 输出失败:" >&2
-  cat "$TMP/candidates.txt" >&2
   exit 2
 }
 
@@ -191,7 +193,9 @@ echo ""
 echo "【步骤 3/3】生成插件骨架..."
 echo ""
 
-OUT_DIR="$(pwd)/$(echo "$SELECTED" | awk -F. '{print $NF}')-plugin"
+# 输出目录放在被分析项目旁边(而非当前工作目录), 避免污染调用方 CWD, 且规避 MSYS/Windows 路径形态差异
+PKG_BASE=$(echo "$SELECTED" | awk -F. '{print $NF}')
+OUT_DIR="$(cd "$(dirname "$PROJECT")" && pwd)/${PKG_BASE}-plugin"
 
 SCAFFOLD_ARGS=("$PROJECT" "$SELECTED" "$OUT_DIR")
 if [ "$FORCE" = true ]; then
