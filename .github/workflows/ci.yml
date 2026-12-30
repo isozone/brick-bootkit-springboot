@@ -221,9 +221,12 @@ jobs:
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true' EXIT
           ok=""
-          for i in $(seq 1 60); do
+          attempt=0
+          while [ "$attempt" -lt 60 ]; do
+            attempt=$((attempt + 1))
             if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/template-plugin/hello" | grep -q "Hello from Brick BootKit plugin template"; then
-              ok="yes"; break
+              ok="yes"
+              break
             fi
             sleep 2
           done
