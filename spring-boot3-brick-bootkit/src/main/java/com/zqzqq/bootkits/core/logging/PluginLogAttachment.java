@@ -62,19 +62,28 @@ public class PluginLogAttachment {
             return;
         }
         try {
+            String pluginId = descriptor.getPluginId();
+            if (!PluginLogFileRouter.isLogbackContext()) {
+                log.warn("插件[{}]独立日志文件依赖 logback；当前 SLF4J 绑定非 logback，已跳过（请改用 logback 或 RemotePlugin 独立进程）", pluginId);
+                return;
+            }
             List<String> loggerNames = resolveLoggerNames(descriptor);
             if (loggerNames.isEmpty()) {
                 return;
             }
+            org.slf4j.ILoggerFactory factory = org.slf4j.LoggerFactory.getILoggerFactory();
+            for (String loggerName : loggerNames) {
+                if (PluginLogFileRouter.hasForeignPluginAppender(factory, loggerName, pluginId)) {
+                    log.warn("插件[{}]与已加载插件共享包名 logger [{}]，该包日志会重复写入各自独立文件；建议为插件划分独立根包", pluginId, loggerName);
+                }
+            }
             File baseDir = resolveLogBaseDir();
             boolean exclusive = isExclusive();
-            File logFile = PluginLogFileRouter.logFileIn(baseDir, descriptor.getPluginId());
-            boolean ok = PluginLogFileRouter.attachLoggers(
-                    org.slf4j.LoggerFactory.getILoggerFactory(), descriptor.getPluginId(), loggerNames,
-                    logFile, !exclusive);
+            File logFile = PluginLogFileRouter.logFileIn(baseDir, pluginId);
+            boolean ok = PluginLogFileRouter.attachLoggers(factory, pluginId, loggerNames, logFile, !exclusive);
             if (ok) {
                 log.debug("已为插件[{}]挂载独立日志文件, loggers={}, file={}, exclusive={}",
-                        descriptor.getPluginId(), loggerNames, logFile, exclusive);
+                        pluginId, loggerNames, logFile, exclusive);
             }
         } catch (Exception e) {
             log.warn("挂载插件独立日志文件失败: {}", e.getMessage());

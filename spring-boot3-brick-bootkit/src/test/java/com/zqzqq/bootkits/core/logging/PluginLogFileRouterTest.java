@@ -184,6 +184,33 @@ class PluginLogFileRouterTest {
     }
 
     @Test
+    void detectsForeignPluginAppenderOnSharedPackage() throws Exception {
+        Object factory = LoggerFactory.getILoggerFactory();
+        assumeTrue(factory instanceof LoggerContext, "运行期非 logback, 跳过");
+        LoggerContext context = (LoggerContext) factory;
+
+        String idA = "fa-" + System.nanoTime();
+        String idB = "fb-" + System.nanoTime();
+        String sharedPkg = "com.zqzqq.bootkits.test.shared_" + System.nanoTime();
+        File fileA = tempDir.resolve("a.log").toFile();
+        File fileB = tempDir.resolve("b.log").toFile();
+
+        try {
+            assertTrue(PluginLogFileRouter.attach(context, idA, sharedPkg, fileA, true));
+            // A 已占用该 logger：从 B 视角应检测到“他人” appender
+            assertTrue(PluginLogFileRouter.hasForeignPluginAppender(context, sharedPkg, idB),
+                    "共享包名应检测到其它插件的独立日志 appender");
+            // 从 A 自身视角不应算冲突
+            assertFalse(PluginLogFileRouter.hasForeignPluginAppender(context, sharedPkg, idA),
+                    "不应把自身 appender 判为冲突");
+            assertTrue(PluginLogFileRouter.isLogbackContext());
+        } finally {
+            PluginLogFileRouter.detach(context, idA, sharedPkg);
+            context.getLogger(sharedPkg).detachAndStopAllAppenders();
+        }
+    }
+
+    @Test
     void resolveLogFileSanitizesAndUsesPluginsSubdir() throws Exception {
         File base = tempDir.resolve("base").toFile();
         File file = PluginLogFileRouter.logFileIn(base, "demo/plugin:1.0");

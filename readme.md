@@ -1171,6 +1171,7 @@ plugin:
   - 覆盖范围（C10）：默认路由 bootstrap 启动类所在包；若插件日志跨多个根包或需要包含自有库，可在 `PLUGIN.META` 增加 `plugin.log.packages=com.a,com.b`（逗号分隔）声明额外包。
   - 控制台可见（C11）：Web “日志查看”在传入插件 id 作为关键字时，若存在对应 `plugins/<pluginId>.log` 会**优先直读该独立文件**；否则回退“按关键字过滤主应用日志”的旧行为。
   - 默认 **additive**：日志同时向上冒泡到主应用 root，控制台聚合与“按 `plugin.id` 过滤的日志查看”不受影响。如需**排他模式**（插件包日志只进独立文件、不再进主应用 root/控制台），设置 `plugin.log-exclusive=true`（宿主环境动态读取，非绑定配置项）；代价是控制台“日志查看”看不到该插件日志，仅适合明确要物理隔离的场景。
+- 前提与限制（P0-3 / P1-5）：独立日志文件依赖 **logback**；宿主若为 log4j2 / jdk.logging 等非 logback 绑定，框架会**跳过并打印 warn**（不再静默假装成功）。若两个插件共享同一基包，该包日志会**分别重复写入各自独立文件**——建议为每个插件划分独立根包。
 - 该模型在 Spring Boot 3.5 的日志自动配置下稳定可用；若强行让每个插件使用独立的 `LoggerContext`/重设 root，会重复初始化共享的 logback 全局上下文并覆盖主应用日志配置。
 - 如需“真正独立”的日志栈（独立进程、独立配置、互不影响），请使用分布式插件能力（`RemotePlugin` / Worker 独立 JVM），详见 [doc/6.分布式插件(RemotePlugin).md](doc/6.分布式插件(RemotePlugin).md)。
 

@@ -28,6 +28,7 @@ import org.slf4j.ILoggerFactory;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -110,6 +111,35 @@ public final class PluginLogFileRouter {
             base = new File("").getAbsolutePath() + File.separator + "logs";
         }
         return logFileIn(new File(base), pluginId);
+    }
+
+    /** 当前 SLF4J 绑定是否为 logback（非 logback 时插件独立文件功能不适用）。 */
+    public static boolean isLogbackContext() {
+        return LoggerFactory.getILoggerFactory() instanceof LoggerContext;
+    }
+
+    /**
+     * 判断指定 logger 是否已被<b>其它</b>插件的独立日志 appender 占用（多插件共享同一基包时返回 true）。
+     *
+     * @param factory        SLF4J logger factory
+     * @param loggerName     待检查 logger 名
+     * @param selfPluginId   当前插件 id（排除自身）
+     * @return 存在其它插件的 brick-plugin-file appender 返回 true
+     */
+    public static boolean hasForeignPluginAppender(ILoggerFactory factory, String loggerName, String selfPluginId) {
+        if (!(factory instanceof LoggerContext) || isBlank(loggerName) || isBlank(selfPluginId)) {
+            return false;
+        }
+        Logger logger = ((LoggerContext) factory).getLogger(loggerName);
+        String self = APPENDER_PREFIX + sanitize(selfPluginId);
+        Iterator<Appender<ILoggingEvent>> it = logger.iteratorForAppenders();
+        while (it.hasNext()) {
+            String name = it.next().getName();
+            if (name != null && name.startsWith(APPENDER_PREFIX) && !name.equals(self)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 使用默认 LoggerFactory 绑定 + 系统属性推导目录挂载（standalone/无宿主场景），默认 additive。 */
