@@ -94,6 +94,15 @@ class DevelopmentModeSettingTest {
         assertEquals(DevelopmentMode.ISOLATION, DevelopmentModeSetting.getDevelopmentMode());
     }
 
+    @Test
+    void isExecutableStandaloneReflectsProperty() {
+        System.clearProperty(DevelopmentModeSetting.EXECUTABLE_STANDALONE_KEY);
+        assertFalse(DevelopmentModeSetting.isExecutableStandalone(), "默认应为 false");
+        System.setProperty(DevelopmentModeSetting.EXECUTABLE_STANDALONE_KEY, "true");
+        assertTrue(DevelopmentModeSetting.isExecutableStandalone(), "属性为 true 时应识别");
+        System.clearProperty(DevelopmentModeSetting.EXECUTABLE_STANDALONE_KEY);
+    }
+
     private static String getDevelopmentModeField() throws Exception {
         Field field = DevelopmentModeSetting.class.getDeclaredField("developmentMode");
         field.setAccessible(true);

@@ -134,6 +134,8 @@ public final class ExecutableMainLauncher {
         String classpath = jarPath + File.pathSeparator + runDir + File.separator + "*";
         List<String> command = new ArrayList<>();
         command.add(javaBinary);
+        // 标记子进程为“独立可执行包”模式：忽略 @OneselfConfig(developmentMode)，保证能起真实 Web 容器
+        command.add("-D" + "brick.executable.standalone=true");
         if (vmArgs != null) {
             for (int i = 0; i < vmArgs.size(); i++) {
                 String vmArg = vmArgs.get(i);

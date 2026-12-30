@@ -1237,7 +1237,7 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
 - 环境变量：`PLUGIN_DEVELOPMENT_MODE=isolation|coexist`
 - `prod` 包启动（`ProdLauncher`）优先读取 `MANIFEST.MF` 中的 `Main-Development-Mode`。
 - 当 `Main-Development-Mode` 未配置时，会回退到上述 JVM 参数和环境变量链路。
-- **单插件独立生产运行**（`executableMain`）：`mvn -P standalone-prod clean package` 产出以 `ExecutableMainLauncher` 为 `Main-Class` 的可执行 fat jar，`java -jar` 时由 launcher 解出内嵌依赖并以标准 `java -cp` 子进程调用插件 `main`，走 **oneself** 模式并自动拉起真实内嵌容器；此路径不使用 `ProdLauncher`，也不读取 `Main-Development-Mode`。可用 `-Dplugin.standalone.web=NONE|SERVLET|REACTIVE` 覆盖 Web 类型。
+- **单插件独立生产运行**（`executableMain`）：`mvn -P standalone-prod clean package` 产出以 `ExecutableMainLauncher` 为 `Main-Class` 的可执行 fat jar，`java -jar` 时由 launcher 解出内嵌依赖并以标准 `java -cp` 子进程调用插件 `main`，走 **oneself** 模式并自动拉起真实内嵌容器；此路径不使用 `ProdLauncher`，也不读取 `Main-Development-Mode`。可用 `-Dplugin.standalone.web=NONE|SERVLET|REACTIVE` 覆盖 Web 类型。子进程会带 `-Dbrick.executable.standalone=true`，使 launcher 忽略入口上的 `@OneselfConfig(developmentMode=…)` 覆盖（否则标注 isolation/coexist 的插件在独立跑时会走无 Web 容器的路径）。
 
 #### 3. 无 `PLUGIN.META` 的本地开发支持
 

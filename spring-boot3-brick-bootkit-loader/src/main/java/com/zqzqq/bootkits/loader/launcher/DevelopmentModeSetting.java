@@ -48,7 +48,19 @@ public class DevelopmentModeSetting {
     };
     private static final String DEVELOPMENT_MODE_ENV_KEY = "PLUGIN_DEVELOPMENT_MODE";
 
+    /**
+     * 独立可执行 fat jar（由 {@code ExecutableMainLauncher} 以 {@code java -cp} 子进程拉起）时置为 true。
+     * 该标记用于：忽略插件入口上的 {@code @OneselfConfig(developmentMode=...)} 覆盖，强制走 oneself，
+     * 从而让标注了 isolation/coexist 的插件也能作为独立 Web 服务正常运行。
+     */
+    public static final String EXECUTABLE_STANDALONE_KEY = "brick.executable.standalone";
+
     private static String developmentMode;
+
+    /** 当前进程是否运行在“独立可执行包”模式。 */
+    public static boolean isExecutableStandalone() {
+        return Boolean.parseBoolean(System.getProperty(EXECUTABLE_STANDALONE_KEY, "false"));
+    }
 
     static void setDevelopmentMode(String developmentMode) {
         DevelopmentModeSetting.developmentMode = checkModeKey(developmentMode);

@@ -170,3 +170,62 @@ jobs:
 
       - name: Run Tools Smoke Tests
         run: bash tools/test/smoke.sh
+
+  workflow-lint:
+    name: Lint GitHub workflows (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: actionlint
+        uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color
+
+  standalone-web-e2e:
+    name: Standalone executable jar web e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Install framework artifacts (local reactor)
+        run: >
+          bash mvnw -B -ntp
+          -pl spring-boot3-brick-bootkit-bootstrap,spring-boot3-brick-bootkit-maven-packager -am
+          -DskipTests -Dcheckstyle.skip=true -Dspotbugs.skip=true -Dpmd.skip=true -Djacoco.skip=true
+          install
+
+      - name: Build plugin-minimal standalone executable jar
+        run: >
+          bash mvnw -B -ntp
+          -f templates/plugin-minimal/pom.xml -P standalone-prod clean package -DskipTests
+
+      - name: Run standalone jar and probe HTTP endpoint
+        run: |
+          set -euo pipefail
+          JAR="templates/plugin-minimal/target/brick-bootkit-plugin-minimal-1.0.0-SNAPSHOT-standalone.jar"
+          test -f "$JAR" || { echo "standalone jar not produced"; ls -la templates/plugin-minimal/target; exit 1; }
+          PORT=18099
+          java -jar "$JAR" --server.port="$PORT" --spring.main.banner-mode=off > /tmp/standalone.out 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          ok=""
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/template-plugin/hello" | grep -q "Hello from Brick BootKit plugin template"; then
+              ok="yes"; break
+            fi
+            sleep 2
+          done
+          if [ -z "$ok" ]; then echo "standalone web probe failed"; cat /tmp/standalone.out; exit 1; fi
+          echo "standalone web e2e OK"

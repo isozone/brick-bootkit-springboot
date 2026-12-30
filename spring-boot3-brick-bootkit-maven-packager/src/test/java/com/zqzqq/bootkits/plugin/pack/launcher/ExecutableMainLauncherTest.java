@@ -55,6 +55,7 @@ class ExecutableMainLauncherTest {
                 new String[]{"arg1", "arg2"});
 
         assertEquals("/opt/jdk/bin/java", command.get(0));
+        assertTrue(command.contains("-Dbrick.executable.standalone=true"), "应标记子进程为独立可执行包");
         assertTrue(command.contains("-Dspring.profiles.active=prod"));
         assertTrue(command.contains("-Xmx256m"));
         assertTrue(command.contains("-javaagent:probe.jar"));

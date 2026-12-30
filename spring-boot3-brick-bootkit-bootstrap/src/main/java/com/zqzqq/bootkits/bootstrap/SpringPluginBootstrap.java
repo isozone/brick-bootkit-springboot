@@ -107,11 +107,26 @@ public abstract class SpringPluginBootstrap {
         if (runMode != ProcessorContext.RunMode.ONESELF) {
             return;
         }
-        OneselfConfig oneselfConfig = this.getClass().getAnnotation(OneselfConfig.class);
-        if (oneselfConfig == null) {
+        String mode = standaloneDevelopmentMode(this.getClass());
+        if (mode == null || "".equals(mode.trim())) {
             return;
         }
-        DevelopmentModeSetting.setStandaloneDevelopmentMode(oneselfConfig.developmentMode());
+        DevelopmentModeSetting.setStandaloneDevelopmentMode(mode);
+    }
+
+    /**
+     * 解析 standalone 运行应采用的开发模式：
+     * <ul>
+     *   <li>独立可执行包（{@code brick.executable.standalone=true}）时返回 null（忽略注解，保持 oneself，可起真实 Web 容器）；</li>
+     *   <li>否则返回 {@code @OneselfConfig.developmentMode()}（可能为空串表示跟随默认）。</li>
+     * </ul>
+     */
+    static String standaloneDevelopmentMode(Class<?> bootstrapClass) {
+        if (DevelopmentModeSetting.isExecutableStandalone()) {
+            return null;
+        }
+        OneselfConfig oneselfConfig = bootstrapClass.getAnnotation(OneselfConfig.class);
+        return oneselfConfig == null ? null : oneselfConfig.developmentMode();
     }
 
 

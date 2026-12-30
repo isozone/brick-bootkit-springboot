@@ -80,7 +80,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          maven-version: '3.9'
           cache: maven
           # 由 setup-java 自动写入 ~/.m2/settings.xml 的 <server>id=central</server>
           # 与导入 GPG 私钥（对应发布 profile 里的 publishingServerId=central）
