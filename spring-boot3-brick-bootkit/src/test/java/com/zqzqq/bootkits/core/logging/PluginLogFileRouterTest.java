@@ -211,6 +211,14 @@ class PluginLogFileRouterTest {
     }
 
     @Test
+    void rollPatternAvoidsDoubleLogSuffix() {
+        File f = new File(tempDir.toFile(), "demo.log");
+        String pattern = PluginLogFileRouter.rollPattern(f);
+        assertTrue(pattern.contains("demo.%d{yyyy-MM-dd}.%i.log"), pattern);
+        assertFalse(pattern.endsWith(".log.log"), "不应出现双 .log 尾巴: " + pattern);
+    }
+
+    @Test
     void resolveLogFileSanitizesAndUsesPluginsSubdir() throws Exception {
         File base = tempDir.resolve("base").toFile();
         File file = PluginLogFileRouter.logFileIn(base, "demo/plugin:1.0");

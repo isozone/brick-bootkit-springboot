@@ -35,8 +35,9 @@ import java.util.stream.Stream;
  */
 public class Preflight {
 
-    /** 框架版本，仅用于报告展示，需随发版同步。 */
-    private static final String KIT_VERSION = "4.0.13";
+    /** 框架版本，仅用于报告展示。默认值需随发版同步；运行时可由 -Dbrick.kit.version 覆盖（preflight.sh 注入模板单一来源版本）。 */
+    private static final String KIT_VERSION =
+            System.getProperty("brick.kit.version", "4.0.13").trim();
     private static final int MIN_JAVA = 17;
     private static final int MIN_BOOT_MAJOR = 3;
 

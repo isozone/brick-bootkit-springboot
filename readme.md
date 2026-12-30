@@ -1297,6 +1297,8 @@ java -Dplugin.standalone.web=NONE -jar target/<artifactId>-<version>-standalone.
 
 > `isolation` / `coexist` 仍用于主应用加载插件；独立 Web 服务请使用上述 `standalone-prod` 可执行包，不要用 `prod` 插件包直接 `java -jar`。
 
+> 版本可用性：`executableMain` / 独立可执行包 / 插件独立日志文件等能力随下一次发布生效。模板（`templates/*`）与 `report-plugin` 当前统一指向源码版本（见 `templates/TEMPLATE-KIT-VERSION`）；面向外部用户发布后，运行 `tools/release/sync-template-version.sh <发布号>` 把模板/示例/脚手架统一翻到已发布版本号。下文「如何引入」中的 `4.0.x` 示例指已发布基线，可按需替换为最新发布版本。
+
 ## 🔧 如何引入
 
 ### 主应用

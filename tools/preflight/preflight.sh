@@ -14,6 +14,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_FILE="$SCRIPT_DIR/Preflight.java"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+VERSION_FILE="$REPO_ROOT/templates/TEMPLATE-KIT-VERSION"
+
+# 单一版本源：把框架版本注入体检器报告，避免与模板漂移。
+KIT_VERSION_ARGS=()
+if [ -f "$VERSION_FILE" ]; then
+  KIT_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
+  if [ -n "$KIT_VERSION" ]; then
+    KIT_VERSION_ARGS=(-Dbrick.kit.version="$KIT_VERSION")
+  fi
+fi
 
 if [ ! -f "$SOURCE_FILE" ]; then
   echo "未找到 Preflight.java: $SOURCE_FILE" >&2
@@ -37,4 +48,4 @@ if [ -z "$JAVA_MAJOR" ] || [ "$JAVA_MAJOR" -lt 17 ] 2>/dev/null; then
   exit 2
 fi
 
-exec "$JAVA_BIN" -Dfile.encoding=UTF-8 "$SOURCE_FILE" "$@"
+exec "$JAVA_BIN" -Dfile.encoding=UTF-8 ${KIT_VERSION_ARGS[@]+"${KIT_VERSION_ARGS[@]}"} "$SOURCE_FILE" "$@"

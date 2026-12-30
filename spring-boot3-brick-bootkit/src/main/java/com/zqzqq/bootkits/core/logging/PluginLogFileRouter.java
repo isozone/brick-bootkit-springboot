@@ -49,8 +49,9 @@ import java.util.List;
 public final class PluginLogFileRouter {
 
     static final String APPENDER_PREFIX = "brick-plugin-file-";
+    // 文件已按插件隔离, pattern 不再冗余 plugin.id
     private static final String DEFAULT_PATTERN =
-            "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{40} plugin.id=%X{plugin.id} - %msg%n";
+            "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{40} - %msg%n";
     private static final String DEFAULT_MAX_FILE_SIZE = "10MB";
     private static final int DEFAULT_MAX_HISTORY = 7;
     private static final String DEFAULT_TOTAL_SIZE_CAP = "1GB";
@@ -207,7 +208,7 @@ public final class PluginLogFileRouter {
             SizeAndTimeBasedRollingPolicy<ILoggingEvent> policy = new SizeAndTimeBasedRollingPolicy<>();
             policy.setContext(context);
             policy.setParent(appender);
-            policy.setFileNamePattern(logFile.getAbsolutePath() + ".%d{yyyy-MM-dd}.%i.log");
+            policy.setFileNamePattern(rollPattern(logFile));
             policy.setMaxFileSize(FileSize.valueOf(DEFAULT_MAX_FILE_SIZE));
             policy.setMaxHistory(DEFAULT_MAX_HISTORY);
             policy.setTotalSizeCap(FileSize.valueOf(DEFAULT_TOTAL_SIZE_CAP));
@@ -293,6 +294,15 @@ public final class PluginLogFileRouter {
 
     private static String sanitize(String value) {
         return value.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    /** 由活动日志文件推导滚动归档名：{@code <id>.log -> <id>.%d{yyyy-MM-dd}.%i.log}（避免双 .log 尾巴）。 */
+    static String rollPattern(File logFile) {
+        String dir = logFile.getParent();
+        String base = logFile.getName();
+        String stem = base.toLowerCase().endsWith(".log") ? base.substring(0, base.length() - 4) : base;
+        String rolled = stem + ".%d{yyyy-MM-dd}.%i.log";
+        return (dir == null || dir.isEmpty()) ? rolled : dir + File.separator + rolled;
     }
 
     private static boolean isBlank(String value) {

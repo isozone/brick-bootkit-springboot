@@ -500,6 +500,8 @@ public class Application {
             ['plugin.pluginSwaggerScan', 'true', '是否扫描插件 Swagger 接口'],
             ['plugin.pluginFollowProfile', 'false', '插件 profile 是否跟随主程序'],
             ['plugin.pluginFollowLog', 'false', 'true=仅跟随主应用无独立文件；false(默认)开启独立滚动文件 <logDir>/plugins/<pluginId>.log(默认 additive 同时进宿主；plugin.log-exclusive=true 可排他)'],
+            ['plugin.log-exclusive', 'false', '配合 pluginFollowLog=false：true 时插件包日志仅写独立文件不再冒泡宿主 root(控制台日志查看将看不到该插件)；动态读取, 非绑定配置项'],
+            ['plugin.log.packages', '(未设)', '插件侧属性(写在 PLUGIN.META), 逗号分隔额外需路由到独立日志文件的包名; 用于插件日志跨多个根包的场景(默认仅 bootstrap 所在包)'],
             ['plugin.lifecycleExtensionsEnabled', 'true', '是否启用生命周期扩展管理器'],
             ['plugin.autoLoadPlugins', 'true', '启动时是否扫描并加载插件目录（false 进入影子模式 SHADOW，仅装配不读插件目录）'],
             ['plugin.autoStartPlugins', 'true', '加载完成后是否自动启动插件（false 进入观察模式 OBSERVE，只解析校验不启动）']

@@ -106,8 +106,17 @@ public final class ExecutableMainLauncher {
         Process process = builder.start();
         final Process child = process;
         Thread shutdownHook = new Thread(() -> {
-            child.destroy();
-            cleanupRunDir();
+            try {
+                child.destroy();
+                if (!child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                    child.destroyForcibly();
+                }
+            } catch (InterruptedException e) {
+                child.destroyForcibly();
+                Thread.currentThread().interrupt();
+            } finally {
+                cleanupRunDir();
+            }
         });
         Runtime.getRuntime().addShutdownHook(shutdownHook);
         int exitCode;
@@ -206,6 +215,7 @@ public final class ExecutableMainLauncher {
         String runId = pid + "-" + System.nanoTime();
         Path runDir = bucket.resolve(runId);
         Files.createDirectories(runDir);
+        restrictOwnerOnly(runDir);
         // 先尽力清理已死的兄弟 run 目录（B7 泄漏自愈），失败忽略
         pruneDeadRunDirs(bucket, runDir);
         // 再持有本 run 目录锁（B6 存活标记）
@@ -308,6 +318,20 @@ public final class ExecutableMainLauncher {
             return !Files.exists(dir);
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /** 尽力把 run 目录权限收紧为“仅属主 rwx”（POSIX）；非 POSIX 平台忽略。降低共享 TMP 下的篡改面。 */
+    static void restrictOwnerOnly(Path dir) {
+        try {
+            Files.setPosixFilePermissions(dir,
+                    java.util.EnumSet.of(java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                            java.nio.file.attribute.PosixFilePermission.OWNER_WRITE,
+                            java.nio.file.attribute.PosixFilePermission.OWNER_EXECUTE));
+        } catch (UnsupportedOperationException | IllegalArgumentException e) {
+            // 非 POSIX 文件系统(如 Windows), 忽略
+        } catch (Exception e) {
+            // 权限收紧失败不影响启动
         }
     }
 

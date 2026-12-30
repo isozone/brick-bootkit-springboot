@@ -55,9 +55,14 @@ if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
 fi
 
 printf '%s\n' "$VERSION" > "$VERSION_FILE"
+# 跨平台原地替换(GNU/BSD sed 的 -i 行为不同, 统一走 awk + mv)
+replace_version() {
+  local file="$1"
+  awk -v ver="$VERSION" '{ sub(/<brick-bootkit.version>[^<]*<\/brick-bootkit.version>/, "<brick-bootkit.version>" ver "</brick-bootkit.version>"); print }' "$file" > "$file.kitvtmp" && mv "$file.kitvtmp" "$file"
+}
 while IFS= read -r pom; do
-  sed -i -E "s#<brick-bootkit.version>[^<]+</brick-bootkit.version>#<brick-bootkit.version>${VERSION}</brick-bootkit.version>#g" "$pom"
+  replace_version "$pom"
 done < <(collect_poms)
-sed -i -E "s#DEFAULT_KIT_VERSION = \"[^\"]+\"#DEFAULT_KIT_VERSION = \"${VERSION}\"#" "$SCAFFOLD"
+awk -v ver="$VERSION" '{ sub(/DEFAULT_KIT_VERSION = "[^"]*"/, "DEFAULT_KIT_VERSION = \"" ver "\""); print }' "$SCAFFOLD" > "$SCAFFOLD.kitvtmp" && mv "$SCAFFOLD.kitvtmp" "$SCAFFOLD"
 
 echo "已同步模板/示例/脚手架版本引用 -> ${VERSION}"
