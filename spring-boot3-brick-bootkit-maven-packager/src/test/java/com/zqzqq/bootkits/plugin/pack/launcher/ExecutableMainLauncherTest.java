@@ -17,16 +17,25 @@
 package com.zqzqq.bootkits.plugin.pack.launcher;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExecutableMainLauncherTest {
+
+    @TempDir
+    Path tempDir;
 
     @Test
     void forwardsVmArgsAndFiltersClasspathJar() {
@@ -67,5 +76,69 @@ class ExecutableMainLauncherTest {
         // 程序参数最后
         assertEquals(command.size() - 2, command.indexOf("arg1"));
         assertEquals(command.size() - 1, command.indexOf("arg2"));
+    }
+
+    @Test
+    void stableKeyIsDeterministicAndJarSpecific() throws Exception {
+        String a1 = ExecutableMainLauncher.stableKey("/apps/demo-standalone.jar");
+        String a2 = ExecutableMainLauncher.stableKey("/apps/demo-standalone.jar");
+        String b = ExecutableMainLauncher.stableKey("/apps/other-standalone.jar");
+        assertEquals(a1, a2, "同一 jar 路径应得到稳定目录名");
+        assertEquals(16, a1.length());
+        assertNotEquals(a1, b, "不同 jar 路径应得到不同目录名");
+    }
+
+    @Test
+    void workDirForReusesSameDirectory() throws Exception {
+        Path root = Files.createDirectories(tempDir.resolve("brick-bootkit-executable"));
+        String key = ExecutableMainLauncher.stableKey("/apps/demo-standalone.jar");
+        Path first = ExecutableMainLauncher.workDirFor(root, key);
+        Files.createFile(first.resolve("dep-a.jar"));
+        Path second = ExecutableMainLauncher.workDirFor(root, key);
+        assertTrue(first.equals(second), "重复运行应复用同一工作目录");
+        assertTrue(Files.exists(second.resolve("dep-a.jar")));
+    }
+
+    @Test
+    void prunesStaleLibraryJarsKeepingCurrentSet() throws Exception {
+        Path work = Files.createDirectories(tempDir.resolve("work"));
+        Files.createFile(work.resolve("dep-a.jar"));   // 当前依赖, 保留
+        Files.createFile(work.resolve("dep-old.jar")); // 旧版本依赖, 删除
+        Files.createFile(work.resolve("keep.txt"));    // 非 jar, 保留
+
+        int removed = ExecutableMainLauncher.pruneStaleLibraryJars(work, Set.of("dep-a.jar"));
+
+        assertEquals(1, removed);
+        assertTrue(Files.exists(work.resolve("dep-a.jar")));
+        assertFalse(Files.exists(work.resolve("dep-old.jar")));
+        assertTrue(Files.exists(work.resolve("keep.txt")));
+    }
+
+    @Test
+    void prunesExpiredWorkDirsButKeepsCurrentAndRecentAndForeign() throws Exception {
+        Path root = Files.createDirectories(tempDir.resolve("brick-bootkit-executable"));
+        String keepKey = "aaaaaaaaaaaaaaaa";
+        String expiredKey = "bbbbbbbbbbbbbbbb";
+        String recentKey = "cccccccccccccccc";
+        Path keep = Files.createDirectories(root.resolve(keepKey));
+        Path expired = Files.createDirectories(root.resolve(expiredKey));
+        Path recent = Files.createDirectories(root.resolve(recentKey));
+        Path foreign = Files.createDirectories(root.resolve("not-a-hex-dir"));
+        Files.createFile(expired.resolve("old.jar"));
+
+        long now = System.currentTimeMillis();
+        Files.setLastModifiedTime(expired, FileTime.fromMillis(now - 48L * 60 * 60 * 1000));
+        Files.setLastModifiedTime(recent, FileTime.fromMillis(now - 60 * 1000));
+        Files.setLastModifiedTime(keep, FileTime.fromMillis(now - 48L * 60 * 60 * 1000));
+        Files.setLastModifiedTime(foreign, FileTime.fromMillis(now - 48L * 60 * 60 * 1000));
+
+        int removed = ExecutableMainLauncher.pruneStaleWorkDirs(root,
+                ExecutableMainLauncher.DEFAULT_RETENTION_MILLIS, keepKey);
+
+        assertEquals(1, removed, "只应删除过期且非当前使用的十六进制目录");
+        assertTrue(Files.exists(keep), "当前使用的目录即使过期也必须保留");
+        assertTrue(Files.exists(recent), "未过期的目录应保留");
+        assertTrue(Files.exists(foreign), "非本入口命名规则的目录绝不触碰");
+        assertFalse(Files.exists(expired), "过期目录应被清理");
     }
 }

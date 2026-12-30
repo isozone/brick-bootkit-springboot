@@ -20,14 +20,21 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.stream.Stream;
 
 /**
  * 可执行 fat jar 的轻量入口。
@@ -40,12 +47,17 @@ import java.util.jar.JarFile;
  * {@code -cp}/{@code -classpath}/{@code -jar}）与命令行程序参数，使
  * {@code java -Dx=y -jar app.jar arg1} 的语义与常规 Spring Boot 可执行 jar 一致。</p>
  *
+ * <p>依赖解压目录按主 jar 绝对路径做稳定哈希命名并复用，避免每次运行都新建随机目录；进程被强杀
+ * （{@code kill -9}）导致的残留会在下次启动时按过期策略（默认 24h）安全清理，且只作用于本入口专属目录。</p>
+ *
  * @author brick-bootkit
  * @since 4.0.13
  */
 public final class ExecutableMainLauncher {
 
     private static final String LIB_PREFIX = "lib/";
+    static final String WORK_ROOT_NAME = "brick-bootkit-executable";
+    static final long DEFAULT_RETENTION_MILLIS = 24L * 60L * 60L * 1000L;
 
     private ExecutableMainLauncher() {
     }
@@ -53,10 +65,15 @@ public final class ExecutableMainLauncher {
     public static void main(String[] args) throws Exception {
         URL location = ExecutableMainLauncher.class.getProtectionDomain().getCodeSource().getLocation();
         File jarFile = new File(location.toURI());
-        Path tempDir = Files.createTempDirectory("brick-bootkit-executable-");
-        tempDir.toFile().deleteOnExit();
+        String jarPath = jarFile.getAbsolutePath();
+
+        Path workRoot = workRoot();
+        String key = stableKey(jarPath);
+        Path tempDir = workDirFor(workRoot, key);
+        pruneStaleWorkDirs(workRoot, DEFAULT_RETENTION_MILLIS, key);
 
         String startClass;
+        Set<String> extracted = new HashSet<>();
         try (JarFile jar = new JarFile(jarFile)) {
             startClass = jar.getManifest().getMainAttributes().getValue("Start-Class");
             if (startClass == null || startClass.trim().isEmpty()) {
@@ -71,20 +88,19 @@ public final class ExecutableMainLauncher {
                 String fileName = entry.getName().substring(LIB_PREFIX.length());
                 Path target = tempDir.resolve(fileName);
                 Files.createDirectories(target.getParent());
-                try (InputStream in = jar.getInputStream(entry)) {
-                    Files.copy(in, target);
-                }
-                target.toFile().deleteOnExit();
+                copyAtomically(jar.getInputStream(entry), target);
+                extracted.add(target.getFileName().toString());
             }
         }
+        pruneStaleLibraryJars(tempDir, extracted);
 
         String javaBinary = new File(new File(System.getProperty("java.home"), "bin"), "java").getAbsolutePath();
-        List<String> command = buildCommand(javaBinary, jarFile.getAbsolutePath(), tempDir.toString(),
+        List<String> command = buildCommand(javaBinary, jarPath, tempDir.toString(),
                 startClass.trim(), currentVmArguments(), args);
 
         Process process = new ProcessBuilder(command).inheritIO().start();
         final Process child = process;
-        Thread shutdownHook = new Thread(() -> child.destroy());
+        Thread shutdownHook = new Thread(child::destroy);
         Runtime.getRuntime().addShutdownHook(shutdownHook);
         int exitCode;
         try {
@@ -150,6 +166,136 @@ public final class ExecutableMainLauncher {
         } catch (Throwable ignored) {
             return new ArrayList<>();
         }
+    }
+
+    /** 本入口专属的临时根目录（{@code java.io.tmpdir/brick-bootkit-executable}）。 */
+    static Path workRoot() throws Exception {
+        Path root = Paths.get(System.getProperty("java.io.tmpdir"), WORK_ROOT_NAME);
+        Files.createDirectories(root);
+        return root;
+    }
+
+    /** 依据主 jar 绝对路径生成稳定的 16 进制目录名（同一 jar 复用同一目录）。 */
+    static String stableKey(String jarPath) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] hash = digest.digest(jarPath.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(hash.length * 2);
+        for (byte b : hash) {
+            hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+            hex.append(Character.forDigit(b & 0xF, 16));
+        }
+        return hex.substring(0, 16);
+    }
+
+    static Path workDirFor(Path workRoot, String key) throws Exception {
+        Path dir = workRoot.resolve(key);
+        Files.createDirectories(dir);
+        return dir;
+    }
+
+    /**
+     * 清理超过保留期且非当前使用的专属工作目录。仅作用于 {@code workRoot} 下形如本入口生成的目录，
+     * 忽略一切 IO/权限异常，绝不抛出，避免影响启动。
+     *
+     * @return 实际删除的目录数
+     */
+    static int pruneStaleWorkDirs(Path workRoot, long retentionMillis, String keepKey) {
+        if (workRoot == null || !Files.isDirectory(workRoot)) {
+            return 0;
+        }
+        long threshold = System.currentTimeMillis() - retentionMillis;
+        int removed = 0;
+        try (Stream<Path> children = Files.list(workRoot)) {
+            List<Path> dirs = children.filter(Files::isDirectory).toList();
+            for (Path dir : dirs) {
+                String name = dir.getFileName().toString();
+                if (name.equals(keepKey) || !isHexKey(name)) {
+                    continue;
+                }
+                try {
+                    if (Files.getLastModifiedTime(dir).toMillis() < threshold) {
+                        deleteRecursivelyQuietly(dir);
+                        removed++;
+                    }
+                } catch (Exception ignored) {
+                    // 目录可能被占用或无权限, 跳过
+                }
+            }
+        } catch (Exception ignored) {
+            // 根目录不可读, 跳过清理
+        }
+        return removed;
+    }
+
+    /**
+     * 删除当前工作目录中不再属于本次依赖集合的旧 jar（例如升级后遗留的旧版本依赖）。忽略异常。
+     *
+     * @return 实际删除的文件数
+     */
+    static int pruneStaleLibraryJars(Path workDir, Set<String> keepFileNames) {
+        if (workDir == null || !Files.isDirectory(workDir) || keepFileNames == null) {
+            return 0;
+        }
+        int removed = 0;
+        try (Stream<Path> files = Files.list(workDir)) {
+            List<Path> candidates = files
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".jar"))
+                    .filter(p -> !keepFileNames.contains(p.getFileName().toString()))
+                    .toList();
+            for (Path file : candidates) {
+                try {
+                    Files.deleteIfExists(file);
+                    removed++;
+                } catch (Exception ignored) {
+                    // 文件可能被占用, 跳过
+                }
+            }
+        } catch (Exception ignored) {
+            // 目录不可读, 跳过清理
+        }
+        return removed;
+    }
+
+    private static void deleteRecursivelyQuietly(Path dir) {
+        try (Stream<Path> paths = Files.walk(dir)) {
+            paths.sorted((a, b) -> b.getNameCount() - a.getNameCount())
+                    .forEach(p -> {
+                        try {
+                            Files.deleteIfExists(p);
+                        } catch (Exception ignored) {
+                            // 忽略无法删除的项
+                        }
+                    });
+        } catch (Exception ignored) {
+            // 忽略遍历失败
+        }
+    }
+
+    private static void copyAtomically(InputStream in, Path target) throws Exception {
+        Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp-" + System.nanoTime());
+        try (InputStream stream = in) {
+            Files.copy(stream, tmp, StandardCopyOption.REPLACE_EXISTING);
+        }
+        try {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception atomicUnsupported) {
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static boolean isHexKey(String name) {
+        if (name.length() != 16) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 形如 {@code -cp <value>} / {@code -classpath <value>} / {@code -jar <value>}：需连同其取值一起剔除。 */

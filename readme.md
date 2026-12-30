@@ -1162,6 +1162,13 @@ plugin:
 - 框架默认会屏蔽主应用依赖中的 Spring 自动装配元数据文件（如 `META-INF/spring.factories`、`META-INF/spring/*.imports`），避免主应用引入 Liquibase 等依赖时干扰插件启动。
 - 若插件确实需要放开部分主应用依赖资源，可在主应用中自定义 `MainResourcePatternDefiner` 扩展 `includePatterns`，按包路径精确放开。
 
+#### 插件日志隔离说明
+
+- SLF4J 在一个 JVM 内只有一个全局 `LoggerFactory` 绑定；因此 `org/slf4j/**`、`ch/qos/logback/**` 与主应用同源加载，所有插件共享同一套日志实现与上下文。
+- 插件级日志隔离通过 `PluginLogger` 注入的 MDC 键 `plugin.id` 实现，Web 控制台的“插件日志”按该关键字过滤主应用日志文件（`logging.file.name` / `logging.file.path` / `logs/*.log`）。
+- 该模型在 Spring Boot 3.5 的日志自动配置下稳定可用；若强行让每个插件使用独立的日志后端/独立 `logging.file.name`，各插件 `SpringApplication` 会重复初始化共享的 logback 全局上下文并覆盖主应用日志配置。
+- 如需“真正独立”的日志栈（独立进程、独立配置、互不影响），请使用分布式插件能力（`RemotePlugin` / Worker 独立 JVM），详见 [doc/6.分布式插件(RemotePlugin).md](doc/6.分布式插件(RemotePlugin).md)。
+
 ### 插件配置
 
 在插件包的 `META-INF/PLUGIN.META` 中配置插件元信息（`properties` 格式）：
