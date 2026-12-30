@@ -18,10 +18,12 @@
 package com.zqzqq.bootkits.web.service;
 
 import com.zqzqq.bootkits.core.exception.PluginException;
+import com.zqzqq.bootkits.core.logging.PluginLogFileRouter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -66,6 +68,15 @@ public class LogWebService {
      * @param lines   需要读取的行数（从文件尾部）
      */
     public List<String> readLogs(String keyword, int lines) {
+        // C11: 命中插件独立日志文件时优先直读(不再按关键字过滤), 让新增的 per-plugin 文件在控制台可见
+        if (StringUtils.hasText(keyword)) {
+            Path pluginLogFile = resolvePluginLogFile(keyword);
+            if (pluginLogFile != null && Files.exists(pluginLogFile)) {
+                int targetLines = Math.min(Math.max(lines, 1), MAX_LINES);
+                return readTail(pluginLogFile, targetLines);
+            }
+        }
+
         Path logFile = resolveLogFile();
         if (logFile == null) {
             throw new PluginException("未找到日志文件，请配置 logging.file.name 或在工作目录放置日志文件");
@@ -79,6 +90,26 @@ public class LogWebService {
         return tailLines.stream()
                 .filter(line -> line.contains(keyword))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 解析插件独立日志文件（若存在）：{@code <baseDir>/plugins/<keyword>.log}，
+     * baseDir 取 {@code logging.file.path} 或 {@code logging.file.name} 所在目录，回退工作目录。
+     */
+    private Path resolvePluginLogFile(String pluginId) {
+        File baseDir;
+        String path = System.getProperty("logging.file.path");
+        String name = System.getProperty("logging.file.name");
+        if (StringUtils.hasText(path)) {
+            baseDir = new File(path);
+        } else if (StringUtils.hasText(name)) {
+            File parent = new File(name).getAbsoluteFile().getParentFile();
+            baseDir = parent != null ? parent : new File(System.getProperty("user.dir"), "logs");
+        } else {
+            baseDir = new File(System.getProperty("user.dir"), "logs");
+        }
+        File pluginFile = PluginLogFileRouter.pluginLogFile(baseDir, pluginId);
+        return pluginFile == null ? null : pluginFile.toPath();
     }
 
     /**

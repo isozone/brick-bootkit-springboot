@@ -22,10 +22,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -50,7 +49,7 @@ class ExecutableMainLauncherTest {
         List<String> command = ExecutableMainLauncher.buildCommand(
                 "/opt/jdk/bin/java",
                 "/tmp/app-standalone.jar",
-                "/tmp/extracted",
+                "/tmp/run-123",
                 "com.example.demo.DemoBootstrap",
                 vmArgs,
                 new String[]{"arg1", "arg2"});
@@ -63,17 +62,14 @@ class ExecutableMainLauncherTest {
         assertFalse(command.contains("should-not-forward-2"));
         assertFalse(command.contains("should-not-forward-3"));
 
-        // -cp 与 classpath 内容位于命令中：lib 目录通配符 + 主 jar
         int cpIndex = command.indexOf("-cp");
         assertTrue(cpIndex > 0);
         String classpath = command.get(cpIndex + 1);
         assertTrue(classpath.contains("/tmp/app-standalone.jar"));
         assertTrue(classpath.contains(File.pathSeparator));
+        assertTrue(classpath.contains("/tmp/run-123"));
         assertTrue(classpath.endsWith(File.separator + "*"));
-
-        // Start-Class 紧随 classpath 之后
         assertEquals("com.example.demo.DemoBootstrap", command.get(cpIndex + 2));
-        // 程序参数最后
         assertEquals(command.size() - 2, command.indexOf("arg1"));
         assertEquals(command.size() - 1, command.indexOf("arg2"));
     }
@@ -86,7 +82,7 @@ class ExecutableMainLauncherTest {
                 "-DdevelopmentMode=coexist",
                 "-Dkeep.me=1");
         List<String> command = ExecutableMainLauncher.buildCommand(
-                "java", "/apps/a-standalone.jar", "/tmp/lib", "com.x.Bootstrap",
+                "java", "/apps/a-standalone.jar", "/tmp/run", "com.x.Bootstrap",
                 vmArgs, new String[]{});
         assertFalse(command.contains("-Dplugin.developmentMode=isolation"));
         assertFalse(command.contains("-Dspring-boot3-brick-bootkit.developmentMode=coexist"));
@@ -113,56 +109,62 @@ class ExecutableMainLauncherTest {
     }
 
     @Test
-    void workDirForReusesSameDirectory() throws Exception {
-        Path root = Files.createDirectories(tempDir.resolve("brick-bootkit-executable"));
-        String key = ExecutableMainLauncher.stableKey("/apps/demo-standalone.jar");
-        Path first = ExecutableMainLauncher.workDirFor(root, key);
-        Files.createFile(first.resolve("dep-a.jar"));
-        Path second = ExecutableMainLauncher.workDirFor(root, key);
-        assertTrue(first.equals(second), "重复运行应复用同一工作目录");
-        assertTrue(Files.exists(second.resolve("dep-a.jar")));
+    void concurrentRunsGetIsolatedDirsAndPruneDeadOnes() throws Exception {
+        Path bucket = Files.createDirectories(tempDir.resolve("bucket"));
+
+        Path runA = ExecutableMainLauncher.acquireRunDir(bucket);
+        assertTrue(Files.isDirectory(runA), "应创建本次 run 目录");
+        assertNotEquals(bucket, runA);
+        assertTrue(ExecutableMainLauncher.isLockedByAliveProcess(runA), "本进程持锁 => 判定存活");
+
+        // 模拟上一个被 kill -9 遗留、无主锁的 run 目录
+        Path dead = Files.createDirectories(bucket.resolve("999999-dead"));
+        Files.createFile(dead.resolve(".run.lock"));
+
+        // 释放 runA 的锁后, 新一次运行应把 runA 与 dead 一并清理, 并保留自己的 runB
+        ExecutableMainLauncher.releaseCurrentLock();
+        Path runB = ExecutableMainLauncher.acquireRunDir(bucket);
+
+        assertNotEquals(runA, runB, "每次运行使用独立 run 目录(B6)");
+        assertFalse(Files.exists(dead), "无主旧 run 目录应被清理(B7)");
+        assertFalse(Files.exists(runA), "已释放锁的目录应被视为可清理");
+        assertTrue(Files.exists(runB), "当前 run 目录必须保留");
+
+        ExecutableMainLauncher.releaseCurrentLock();
+        deleteQuietly(runB);
+        deleteQuietly(bucket);
     }
 
     @Test
-    void prunesStaleLibraryJarsKeepingCurrentSet() throws Exception {
-        Path work = Files.createDirectories(tempDir.resolve("work"));
-        Files.createFile(work.resolve("dep-a.jar"));   // 当前依赖, 保留
-        Files.createFile(work.resolve("dep-old.jar")); // 旧版本依赖, 删除
-        Files.createFile(work.resolve("keep.txt"));    // 非 jar, 保留
-
-        int removed = ExecutableMainLauncher.pruneStaleLibraryJars(work, Set.of("dep-a.jar"));
-
-        assertEquals(1, removed);
-        assertTrue(Files.exists(work.resolve("dep-a.jar")));
-        assertFalse(Files.exists(work.resolve("dep-old.jar")));
-        assertTrue(Files.exists(work.resolve("keep.txt")));
+    void keepsLiveSiblingsWhilePruning() throws Exception {
+        Path bucket = Files.createDirectories(tempDir.resolve("bucket2"));
+        Path mine = ExecutableMainLauncher.acquireRunDir(bucket);
+        // mine 仍被本进程持锁, pruneDeadRunDirs(排除自身) 不应删除任何持锁目录
+        Path other = Files.createDirectories(bucket.resolve("888888-alive"));
+        Files.createFile(other.resolve(".run.lock"));
+        // other 未持锁 => 会被清理; mine 是 keep 目标 => 保留
+        int removed = ExecutableMainLauncher.pruneDeadRunDirs(bucket, mine);
+        assertTrue(removed >= 1, "至少清理未持锁目录");
+        assertTrue(Files.exists(mine));
+        assertFalse(Files.exists(other));
+        ExecutableMainLauncher.releaseCurrentLock();
+        deleteQuietly(bucket);
     }
 
-    @Test
-    void prunesExpiredWorkDirsButKeepsCurrentAndRecentAndForeign() throws Exception {
-        Path root = Files.createDirectories(tempDir.resolve("brick-bootkit-executable"));
-        String keepKey = "aaaaaaaaaaaaaaaa";
-        String expiredKey = "bbbbbbbbbbbbbbbb";
-        String recentKey = "cccccccccccccccc";
-        Path keep = Files.createDirectories(root.resolve(keepKey));
-        Path expired = Files.createDirectories(root.resolve(expiredKey));
-        Path recent = Files.createDirectories(root.resolve(recentKey));
-        Path foreign = Files.createDirectories(root.resolve("not-a-hex-dir"));
-        Files.createFile(expired.resolve("old.jar"));
-
-        long now = System.currentTimeMillis();
-        Files.setLastModifiedTime(expired, FileTime.fromMillis(now - 48L * 60 * 60 * 1000));
-        Files.setLastModifiedTime(recent, FileTime.fromMillis(now - 60 * 1000));
-        Files.setLastModifiedTime(keep, FileTime.fromMillis(now - 48L * 60 * 60 * 1000));
-        Files.setLastModifiedTime(foreign, FileTime.fromMillis(now - 48L * 60 * 60 * 1000));
-
-        int removed = ExecutableMainLauncher.pruneStaleWorkDirs(root,
-                ExecutableMainLauncher.DEFAULT_RETENTION_MILLIS, keepKey);
-
-        assertEquals(1, removed, "只应删除过期且非当前使用的十六进制目录");
-        assertTrue(Files.exists(keep), "当前使用的目录即使过期也必须保留");
-        assertTrue(Files.exists(recent), "未过期的目录应保留");
-        assertTrue(Files.exists(foreign), "非本入口命名规则的目录绝不触碰");
-        assertFalse(Files.exists(expired), "过期目录应被清理");
+    private static void deleteQuietly(Path root) {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> p = Files.walk(root)) {
+            p.sorted((a, b) -> b.getNameCount() - a.getNameCount()).forEach(f -> {
+                try {
+                    Files.deleteIfExists(f);
+                } catch (Exception ignored) {
+                    // 测试清理, 忽略
+                }
+            });
+        } catch (Exception ignored) {
+            // 忽略
+        }
     }
 }

@@ -272,6 +272,13 @@ if [ -f "$KITV_FILE" ]; then
   else
     fail "scaffold 生成 pom 版本与源一致"
   fi
+  # 统一走发布同步脚本的一致性校验(含脚手架常量)
+  if bash "$ROOT/tools/release/sync-template-version.sh" --check > "$TMP/kitv_check.out" 2>&1; then
+    pass "sync-template-version --check 通过"
+  else
+    fail "sync-template-version --check 通过"
+    cat "$TMP/kitv_check.out"
+  fi
 fi
 
 # ------------------------------------------------------------------ migrate

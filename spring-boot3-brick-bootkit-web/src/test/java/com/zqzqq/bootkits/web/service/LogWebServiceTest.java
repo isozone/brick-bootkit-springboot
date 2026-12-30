@@ -86,6 +86,22 @@ class LogWebServiceTest {
     }
 
     @Test
+    @DisplayName("命中插件独立日志文件时直读该文件")
+    void readLogsShouldPreferPluginSpecificFile() throws Exception {
+        Path pluginsDir = Files.createDirectories(tempDir.resolve("plugins"));
+        Path pluginFile = pluginsDir.resolve("demo-plugin.log");
+        Files.writeString(pluginFile, "hello\nworld\n", StandardCharsets.UTF_8);
+        System.setProperty("logging.file.path", tempDir.toString());
+        try {
+            // 关键字作为插件 id, 直读其独立文件(行内容不含关键字也应返回)
+            List<String> lines = service.readLogs("demo-plugin", 100);
+            assertThat(lines).containsExactly("hello", "world");
+        } finally {
+            System.clearProperty("logging.file.path");
+        }
+    }
+
+    @Test
     @DisplayName("日志文件不存在时抛出异常")
     void readLogsShouldFailWhenFileMissing() {
         System.setProperty("logging.file.name", tempDir.resolve("nonexistent.log").toString());

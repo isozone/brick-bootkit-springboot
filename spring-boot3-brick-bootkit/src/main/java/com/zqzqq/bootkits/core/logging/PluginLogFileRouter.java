@@ -28,6 +28,7 @@ import org.slf4j.ILoggerFactory;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.util.List;
 
 /**
  * 插件独立日志文件路由。
@@ -57,7 +58,21 @@ public final class PluginLogFileRouter {
     }
 
     /**
-     * 在给定基目录下解析插件日志文件：{@code <baseDir>/plugins/<pluginId>.log}。
+     * 纯路径计算（不创建目录）：{@code <baseDir>/plugins/<pluginId>.log}。供日志查看等只读场景复用。
+     *
+     * @param baseDir  日志基目录
+     * @param pluginId 插件 id
+     * @return 目标文件路径；参数非法返回 null
+     */
+    public static File pluginLogFile(File baseDir, String pluginId) {
+        if (baseDir == null || pluginId == null || pluginId.trim().isEmpty()) {
+            return null;
+        }
+        return new File(new File(baseDir, "plugins"), sanitize(pluginId) + ".log");
+    }
+
+    /**
+     * 在给定基目录下解析插件日志文件并确保目录存在：{@code <baseDir>/plugins/<pluginId>.log}。
      *
      * @param baseDir 日志基目录（由宿主环境决定，如 logging.file.path）
      * @param pluginId 插件 id
@@ -71,7 +86,7 @@ public final class PluginLogFileRouter {
         if (!dir.exists() && !dir.mkdirs()) {
             return null;
         }
-        return new File(dir, sanitize(pluginId) + ".log");
+        return pluginLogFile(baseDir, pluginId);
     }
 
     /**
@@ -110,8 +125,7 @@ public final class PluginLogFileRouter {
     /**
      * 宿主基目录 + 显式 additive 语义挂载。
      *
-     * @param additive true=插件日志同时冒泡到主应用 root（默认，保留控制台聚合/日志查看）；
-     *                 false=排他模式，插件包日志仅进其独立文件（主应用 root 不再收到）
+     * @param additive true=插件日志同时冒泡到主应用 root（默认）；false=排他模式
      */
     public static boolean attachTo(String pluginId, String loggerName, File baseDir, boolean additive) {
         return attach(LoggerFactory.getILoggerFactory(), pluginId, loggerName, logFileIn(baseDir, pluginId), additive);
@@ -121,21 +135,32 @@ public final class PluginLogFileRouter {
         return detach(LoggerFactory.getILoggerFactory(), pluginId, loggerName);
     }
 
-    /**
-     * 幂等挂载：先移除同名旧 appender，再向 {@code loggerName} 追加滚动文件 appender。
-     *
-     * @param additive 是否同时向上冒泡到主应用 root
-     */
+    /** 单 logger 便捷重载，等价于 {@link #attachLoggers} 传入单元素列表。 */
     public static boolean attach(ILoggerFactory factory, String pluginId, String loggerName, File logFile,
                                  boolean additive) {
-        if (!(factory instanceof LoggerContext) || isBlank(pluginId) || isBlank(loggerName) || logFile == null) {
+        return attachLoggers(factory, pluginId, java.util.Collections.singletonList(loggerName), logFile, additive);
+    }
+
+    /**
+     * 幂等挂载：构建<b>一个</b>滚动文件 appender（共享实例，避免多 logger 各自打开同一文件在部分平台失败），
+     * 先清理每个 logger 上的同名旧 appender，再挂到所有 {@code loggerNames}。
+     *
+     * @param additive 是否向上冒泡到主应用 root
+     */
+    public static boolean attachLoggers(ILoggerFactory factory, String pluginId, List<String> loggerNames,
+                                        File logFile, boolean additive) {
+        if (!(factory instanceof LoggerContext) || isBlank(pluginId) || logFile == null
+                || loggerNames == null || loggerNames.isEmpty()) {
             return false;
         }
         try {
             LoggerContext context = (LoggerContext) factory;
-            Logger logger = context.getLogger(loggerName);
             String appenderName = APPENDER_PREFIX + sanitize(pluginId);
-            removeAppender(logger, appenderName);
+            for (String loggerName : loggerNames) {
+                if (!isBlank(loggerName)) {
+                    removeAppender(context.getLogger(loggerName), appenderName);
+                }
+            }
 
             PatternLayoutEncoder encoder = new PatternLayoutEncoder();
             encoder.setContext(context);
@@ -164,29 +189,58 @@ public final class PluginLogFileRouter {
                 return false;
             }
 
-            logger.addAppender(appender);
-            // additive=true 时保持向上冒泡到主应用 root(控制台/主日志/日志查看不受影响);
-            // additive=false 为排他模式, 插件包日志只进独立文件
-            logger.setAdditive(additive);
+            for (String loggerName : loggerNames) {
+                if (isBlank(loggerName)) {
+                    continue;
+                }
+                Logger logger = context.getLogger(loggerName);
+                logger.addAppender(appender);
+                logger.setAdditive(additive);
+            }
             return true;
         } catch (Throwable e) {
             return false;
         }
     }
 
-    /**
-     * 卸载 appender 并停止其生命周期, 同时恢复该 logger 的默认冒泡行为,
-     * 避免排他模式残留导致插件停止后该包日志仍被抑制。
-     */
+    /** 单 logger 卸载，等价于 {@link #detachLoggers} 传入单元素列表。 */
     public static boolean detach(ILoggerFactory factory, String pluginId, String loggerName) {
-        if (!(factory instanceof LoggerContext) || isBlank(pluginId) || isBlank(loggerName)) {
+        return detachLoggers(factory, pluginId, java.util.Collections.singletonList(loggerName));
+    }
+
+    /**
+     * 从所有 {@code loggerNames} 卸载同名 appender；共享实例去重后只 stop 一次；并恢复各 logger 默认冒泡，
+     * 避免排他残留与句柄泄漏。
+     */
+    public static boolean detachLoggers(ILoggerFactory factory, String pluginId, List<String> loggerNames) {
+        if (!(factory instanceof LoggerContext) || isBlank(pluginId) || loggerNames == null || loggerNames.isEmpty()) {
             return false;
         }
         try {
-            Logger logger = ((LoggerContext) factory).getLogger(loggerName);
-            boolean removed = removeAppender(logger, APPENDER_PREFIX + sanitize(pluginId));
-            // 无论是否命中 appender, 都恢复默认冒泡, 防止排他残留
-            logger.setAdditive(true);
+            LoggerContext context = (LoggerContext) factory;
+            String appenderName = APPENDER_PREFIX + sanitize(pluginId);
+            boolean removed = false;
+            java.util.Set<Appender<ILoggingEvent>> toStop = new java.util.LinkedHashSet<>();
+            for (String loggerName : loggerNames) {
+                if (isBlank(loggerName)) {
+                    continue;
+                }
+                Logger logger = context.getLogger(loggerName);
+                Appender<ILoggingEvent> existing = logger.getAppender(appenderName);
+                if (existing != null) {
+                    logger.detachAppender(appenderName);
+                    toStop.add(existing);
+                    removed = true;
+                }
+                logger.setAdditive(true);
+            }
+            for (Appender<ILoggingEvent> appender : toStop) {
+                try {
+                    appender.stop();
+                } catch (Exception ignored) {
+                    // 忽略停止失败
+                }
+            }
             return removed;
         } catch (Throwable e) {
             return false;

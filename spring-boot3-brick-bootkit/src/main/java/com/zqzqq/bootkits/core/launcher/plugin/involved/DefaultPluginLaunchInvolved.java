@@ -22,7 +22,7 @@ import com.zqzqq.bootkits.core.PluginExtensionInfo;
 import com.zqzqq.bootkits.core.PluginInsideInfo;
 import com.zqzqq.bootkits.core.descriptor.InsidePluginDescriptor;
 import com.zqzqq.bootkits.core.descriptor.PluginLibInfo;
-import com.zqzqq.bootkits.core.logging.PluginLogFileRouter;
+import com.zqzqq.bootkits.core.logging.PluginLogAttachment;
 import com.zqzqq.bootkits.integration.IntegrationConfiguration;
 import com.zqzqq.bootkits.loader.PluginResourceStorage;
 import com.zqzqq.bootkits.spring.ApplicationContext;
@@ -34,9 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.support.GenericApplicationContext;
-import org.springframework.core.env.Environment;
 
-import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,13 +51,12 @@ import java.util.stream.Collectors;
 public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
     private static final Logger log = LoggerFactory.getLogger(DefaultPluginLaunchInvolved.class);
 
-    private IntegrationConfiguration configuration;
-    private Environment environment;
+    private final PluginLogAttachment logAttachment = new PluginLogAttachment();
 
     @Override
     public void initialize(GenericApplicationContext applicationContext, IntegrationConfiguration configuration) {
-        this.configuration = configuration;
-        this.environment = applicationContext == null ? null : applicationContext.getEnvironment();
+        logAttachment.initialize(applicationContext == null ? null : applicationContext.getEnvironment(),
+                configuration);
     }
 
     @Override
@@ -78,7 +75,13 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
         InsidePluginDescriptor descriptor = pluginInsideInfo.getPluginDescriptor();
         PluginStaticResourceResolver.parse(descriptor, classLoader, pluginHook.getWebConfig());
         setExtensionInfoSupplier(pluginInsideInfo, pluginHook);
-        attachPluginLogFile(pluginInsideInfo, descriptor);
+        logAttachment.onStart(descriptor);
+    }
+
+    @Override
+    public void failure(PluginInsideInfo pluginInsideInfo, ClassLoader classLoader, Throwable throwable) throws Exception {
+        // 启动半路失败也要卸载可能已挂载的独立日志 appender, 避免句柄泄漏/排他残留
+        logAttachment.onStop(pluginInsideInfo.getPluginDescriptor());
     }
 
     @Override
@@ -86,85 +89,7 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
         InsidePluginDescriptor descriptor = pluginInsideInfo.getPluginDescriptor();
         String pluginId = descriptor.getPluginId();
         PluginStaticResourceResolver.remove(pluginId);
-        detachPluginLogFile(pluginId, descriptor);
-    }
-
-    @Override
-    public void failure(PluginInsideInfo pluginInsideInfo, ClassLoader classLoader, Throwable throwable) throws Exception {
-        // 启动半路失败也要卸载可能已挂载的独立日志 appender, 避免句柄泄漏
-        detachPluginLogFile(pluginInsideInfo.getPluginDescriptor().getPluginId(),
-                pluginInsideInfo.getPluginDescriptor());
-    }
-
-    /**
-     * 当插件日志不跟随主应用时, 额外为其包名 logger 挂载一份独立滚动日志文件。
-     * 日志基目录优先取宿主 {@code logging.file.path} / {@code logging.file.name} 所在目录, 回退 {@code ./logs}。
-     * 失败静默, 不影响插件启动。
-     */
-    private void attachPluginLogFile(PluginInsideInfo pluginInsideInfo, InsidePluginDescriptor descriptor) {
-        try {
-            if (configuration == null || Boolean.TRUE.equals(configuration.pluginFollowLog())) {
-                return;
-            }
-            String loggerName = resolveLoggerName(descriptor);
-            if (loggerName == null) {
-                return;
-            }
-            File baseDir = resolveLogBaseDir();
-            // 排他模式(可选): plugin.log-exclusive=true 时插件包日志只进独立文件, 不再冒泡到主应用 root。
-            // 默认 additive, 保留控制台聚合与按 plugin.id 过滤的日志查看。动态读取, 不新增绑定配置字段。
-            boolean exclusive = environment != null
-                    && Boolean.parseBoolean(environment.getProperty("plugin.log-exclusive", "false"));
-            if (PluginLogFileRouter.attachTo(descriptor.getPluginId(), loggerName, baseDir, !exclusive)) {
-                log.debug("已为插件[{}]挂载独立日志文件, logger={}, baseDir={}, exclusive={}",
-                        descriptor.getPluginId(), loggerName, baseDir, exclusive);
-            }
-        } catch (Exception e) {
-            log.warn("挂载插件独立日志文件失败: {}", e.getMessage());
-        }
-    }
-
-    /** 从宿主环境推导日志基目录。 */
-    private File resolveLogBaseDir() {
-        if (environment != null) {
-            String path = environment.getProperty("logging.file.path");
-            if (!ObjectUtils.isEmpty(path)) {
-                return new File(path);
-            }
-            String name = environment.getProperty("logging.file.name");
-            if (!ObjectUtils.isEmpty(name)) {
-                File parent = new File(name).getAbsoluteFile().getParentFile();
-                if (parent != null) {
-                    return parent;
-                }
-            }
-        }
-        return new File("").getAbsoluteFile();
-    }
-
-    private void detachPluginLogFile(String pluginId, InsidePluginDescriptor descriptor) {
-        try {
-            if (configuration == null || Boolean.TRUE.equals(configuration.pluginFollowLog())) {
-                return;
-            }
-            String loggerName = resolveLoggerName(descriptor);
-            if (loggerName == null) {
-                return;
-            }
-            PluginLogFileRouter.detachDefault(pluginId, loggerName);
-        } catch (Exception e) {
-            log.warn("卸载插件独立日志文件失败: {}", e.getMessage());
-        }
-    }
-
-    /** 以插件启动类所在包作为独立日志的 logger 名; 无法推导时返回 null。 */
-    private String resolveLoggerName(InsidePluginDescriptor descriptor) {
-        String bootstrapClass = descriptor.getPluginBootstrapClass();
-        if (ObjectUtils.isEmpty(bootstrapClass)) {
-            return null;
-        }
-        int dot = bootstrapClass.lastIndexOf('.');
-        return dot > 0 ? bootstrapClass.substring(0, dot) : bootstrapClass;
+        logAttachment.onStop(descriptor);
     }
 
     private void setExtensionInfoSupplier(PluginInsideInfo pluginInsideInfo, SpringPluginHook pluginHook){
@@ -194,4 +119,3 @@ public class DefaultPluginLaunchInvolved implements PluginLaunchInvolved{
     }
 
 }
-

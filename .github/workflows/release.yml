@@ -59,6 +59,22 @@ jobs:
           echo "release_version=${V}" >> "${GITHUB_OUTPUT}"
           echo "==> 即将发布版本: ${V}"
 
+      - name: Sync template version refs to released version (tag trigger)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          bash tools/release/sync-template-version.sh "${RELEASE_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add templates report-plugin/pom.xml tools/scaffold/ScaffoldGenerator.java || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): sync template version refs to ${RELEASE_VERSION} [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || echo "::warning::template version sync push-back failed, run tools/release/sync-template-version.sh manually"
+          fi
+
       - name: Set up JDK 17 + Maven
         uses: actions/setup-java@v4
         with:

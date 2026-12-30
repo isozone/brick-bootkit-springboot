@@ -20,18 +20,19 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.net.URL;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -44,11 +45,11 @@ import java.util.stream.Stream;
  * 插件随后以 oneself（独立）模式启动，可真实拉起内嵌 Servlet 容器。</p>
  *
  * <p>子进程会透传本进程的 JVM 启动参数（如 {@code -D}/{@code -X}/{@code -javaagent}，但不含
- * {@code -cp}/{@code -classpath}/{@code -jar}）与命令行程序参数，使
- * {@code java -Dx=y -jar app.jar arg1} 的语义与常规 Spring Boot 可执行 jar 一致。</p>
+ * {@code -cp}/{@code -classpath}/{@code -jar}/{@code -d}、ambient developmentMode）与命令行程序参数。</p>
  *
- * <p>依赖解压目录按主 jar 绝对路径做稳定哈希命名并复用，避免每次运行都新建随机目录；进程被强杀
- * （{@code kill -9}）导致的残留会在下次启动时按过期策略（默认 24h）安全清理，且只作用于本入口专属目录。</p>
+ * <p>临时空间：按主 jar 路径哈希分桶，<b>每次运行独占一个 run 目录</b>（并发安全，B6），并对该目录持有文件锁；
+ * 下次启动按锁探活清理“进程已死但残留”的 run 目录（{@code kill -9} 泄漏自愈，B7）。根目录可用环境变量
+ * {@code BRICK_EXEC_WORK_DIR} 覆盖，便于测试隔离。</p>
  *
  * @author brick-bootkit
  * @since 4.0.13
@@ -56,8 +57,13 @@ import java.util.stream.Stream;
 public final class ExecutableMainLauncher {
 
     private static final String LIB_PREFIX = "lib/";
-    static final String WORK_ROOT_NAME = "brick-bootkit-executable";
-    static final long DEFAULT_RETENTION_MILLIS = 24L * 60L * 60L * 1000L;
+    private static final String LOCK_FILE_NAME = ".run.lock";
+    static final String WORK_ROOT_ENV = "BRICK_EXEC_WORK_DIR";
+
+    // 当前进程持有的锁（用于本进程存活标记，进程退出/被杀时由 OS 释放）
+    private static FileChannel heldChannel;
+    private static FileLock heldLock;
+    private static Path currentRunDir;
 
     private ExecutableMainLauncher() {
     }
@@ -67,13 +73,10 @@ public final class ExecutableMainLauncher {
         File jarFile = new File(location.toURI());
         String jarPath = jarFile.getAbsolutePath();
 
-        Path workRoot = workRoot();
-        String key = stableKey(jarPath);
-        Path tempDir = workDirFor(workRoot, key);
-        pruneStaleWorkDirs(workRoot, DEFAULT_RETENTION_MILLIS, key);
+        Path bucket = workDirFor(workRoot(), stableKey(jarPath));
+        Path runDir = acquireRunDir(bucket);
 
         String startClass;
-        Set<String> extracted = new HashSet<>();
         try (JarFile jar = new JarFile(jarFile)) {
             startClass = jar.getManifest().getMainAttributes().getValue("Start-Class");
             if (startClass == null || startClass.trim().isEmpty()) {
@@ -86,29 +89,32 @@ public final class ExecutableMainLauncher {
                     continue;
                 }
                 String fileName = entry.getName().substring(LIB_PREFIX.length());
-                Path target = tempDir.resolve(fileName);
+                Path target = runDir.resolve(fileName);
                 Files.createDirectories(target.getParent());
                 copyAtomically(jar.getInputStream(entry), target);
-                extracted.add(target.getFileName().toString());
             }
         }
-        pruneStaleLibraryJars(tempDir, extracted);
 
         String javaBinary = new File(new File(System.getProperty("java.home"), "bin"), "java").getAbsolutePath();
-        List<String> command = buildCommand(javaBinary, jarPath, tempDir.toString(),
+        List<String> command = buildCommand(javaBinary, jarPath, runDir.toString(),
                 startClass.trim(), currentVmArguments(), args);
 
         ProcessBuilder builder = new ProcessBuilder(command).inheritIO();
-        // 强制独立(oneself)：剥离会改变模式的宿主环境/系统属性, 避免 ambient developmentMode 串入子进程
+        // 强制独立(oneself)：剥离会改变模式的宿主环境, 避免 ambient developmentMode 串入子进程
         builder.environment().remove("PLUGIN_DEVELOPMENT_MODE");
+
         Process process = builder.start();
         final Process child = process;
-        Thread shutdownHook = new Thread(child::destroy);
+        Thread shutdownHook = new Thread(() -> {
+            child.destroy();
+            cleanupRunDir();
+        });
         Runtime.getRuntime().addShutdownHook(shutdownHook);
         int exitCode;
         try {
             exitCode = child.waitFor();
         } finally {
+            cleanupRunDir();
             try {
                 Runtime.getRuntime().removeShutdownHook(shutdownHook);
             } catch (IllegalStateException ignored) {
@@ -121,34 +127,21 @@ public final class ExecutableMainLauncher {
     }
 
     /**
-     * 组装子进程启动命令：JVM 参数透传 + 独立 classpath（主 jar + 解出的 lib/*） + Start-Class + 程序参数。
-     *
-     * @param javaBinary java 可执行文件绝对路径
-     * @param jarPath    主 jar 绝对路径
-     * @param libDir     解出的临时依赖目录
-     * @param startClass 插件主类
-     * @param vmArgs     需要透传的 JVM 参数（已过滤 -cp/-classpath/-jar）
-     * @param programArgs 用户传入的程序参数
-     * @return 可直接交给 ProcessBuilder 的命令数组
+     * 组装子进程启动命令：JVM 参数透传 + 独立 classpath（主 jar + 解出的 run 目录 lib/*） + Start-Class + 程序参数。
      */
-    static List<String> buildCommand(String javaBinary, String jarPath, String libDir, String startClass,
+    static List<String> buildCommand(String javaBinary, String jarPath, String runDir, String startClass,
                                      List<String> vmArgs, String[] programArgs) {
-        String classpath = jarPath + File.pathSeparator + libDir + File.separator + "*";
+        String classpath = jarPath + File.pathSeparator + runDir + File.separator + "*";
         List<String> command = new ArrayList<>();
         command.add(javaBinary);
         if (vmArgs != null) {
             for (int i = 0; i < vmArgs.size(); i++) {
                 String vmArg = vmArgs.get(i);
-                // 透传本进程 JVM 参数, 但剔除会与新 classpath/入口冲突的选项及其取值
                 if (isValueTakingClasspathArg(vmArg)) {
                     i++; // 跳过该选项的取值
                     continue;
                 }
-                if (isEmbeddedClasspathArg(vmArg)) {
-                    continue;
-                }
-                // 剥离 ambient developmentMode, 保证子进程走 oneself 独立模式
-                if (isDevelopmentModeProp(vmArg)) {
+                if (isEmbeddedClasspathArg(vmArg) || isDevelopmentModeProp(vmArg)) {
                     continue;
                 }
                 command.add(vmArg);
@@ -163,10 +156,7 @@ public final class ExecutableMainLauncher {
         return command;
     }
 
-    /**
-     * 取当前 JVM 的启动参数（不含程序参数与 -jar/-cp），用于透传给子进程。
-     * 单独抽取以便在无 JDK ManagementFactory 时也可回退。
-     */
+    /** 取当前 JVM 的启动参数（不含程序参数），用于透传给子进程。 */
     static List<String> currentVmArguments() {
         try {
             return ManagementFactory.getRuntimeMXBean().getInputArguments();
@@ -175,14 +165,17 @@ public final class ExecutableMainLauncher {
         }
     }
 
-    /** 本入口专属的临时根目录（{@code java.io.tmpdir/brick-bootkit-executable}）。 */
+    /** 本入口专属临时根目录；可用环境变量 {@code BRICK_EXEC_WORK_DIR} 覆盖（测试隔离）。 */
     static Path workRoot() throws Exception {
-        Path root = Paths.get(System.getProperty("java.io.tmpdir"), WORK_ROOT_NAME);
-        Files.createDirectories(root);
-        return root;
+        String override = System.getenv(WORK_ROOT_ENV);
+        Path base = isBlank(override)
+                ? Paths.get(System.getProperty("java.io.tmpdir"), "brick-bootkit-executable")
+                : Paths.get(override);
+        Files.createDirectories(base);
+        return base;
     }
 
-    /** 依据主 jar 绝对路径生成稳定的 16 进制目录名（同一 jar 复用同一目录）。 */
+    /** 依据主 jar 绝对路径生成稳定的 16 进制分桶目录名。 */
     static String stableKey(String jarPath) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] hash = digest.digest(jarPath.getBytes(StandardCharsets.UTF_8));
@@ -194,6 +187,7 @@ public final class ExecutableMainLauncher {
         return hex.substring(0, 16);
     }
 
+    /** 主 jar 对应的分桶目录 {@code <workRoot>/<key>}。 */
     static Path workDirFor(Path workRoot, String key) throws Exception {
         Path dir = workRoot.resolve(key);
         Files.createDirectories(dir);
@@ -201,31 +195,46 @@ public final class ExecutableMainLauncher {
     }
 
     /**
-     * 清理超过保留期且非当前使用的专属工作目录。仅作用于 {@code workRoot} 下形如本入口生成的目录，
-     * 忽略一切 IO/权限异常，绝不抛出，避免影响启动。
+     * 在分桶目录下创建一个本次运行独占的 run 目录并持有其文件锁；顺带清理同桶内“进程已死”的旧 run 目录。
+     *
+     * @return 本次运行的独占工作目录
+     */
+    static Path acquireRunDir(Path bucket) throws Exception {
+        long pid = ProcessHandle.current().pid();
+        String runId = pid + "-" + System.nanoTime();
+        Path runDir = bucket.resolve(runId);
+        Files.createDirectories(runDir);
+        // 先尽力清理已死的兄弟 run 目录（B7 泄漏自愈），失败忽略
+        pruneDeadRunDirs(bucket, runDir);
+        // 再持有本 run 目录锁（B6 存活标记）
+        Path lockFile = runDir.resolve(LOCK_FILE_NAME);
+        heldChannel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        heldLock = heldChannel.tryLock();
+        currentRunDir = runDir;
+        return runDir;
+    }
+
+    /**
+     * 删除分桶内没有存活锁的 run 目录（进程已退出/被强杀的残留）。当前运行目录与仍持锁的目录保留。
+     * 所有 IO/锁异常吞掉，不影响启动。
      *
      * @return 实际删除的目录数
      */
-    static int pruneStaleWorkDirs(Path workRoot, long retentionMillis, String keepKey) {
-        if (workRoot == null || !Files.isDirectory(workRoot)) {
+    static int pruneDeadRunDirs(Path bucket, Path keepRunDir) {
+        if (bucket == null || !Files.isDirectory(bucket)) {
             return 0;
         }
-        long threshold = System.currentTimeMillis() - retentionMillis;
         int removed = 0;
-        try (Stream<Path> children = Files.list(workRoot)) {
+        try (Stream<Path> children = Files.list(bucket)) {
             List<Path> dirs = children.filter(Files::isDirectory).toList();
             for (Path dir : dirs) {
-                String name = dir.getFileName().toString();
-                if (name.equals(keepKey) || !isHexKey(name)) {
+                if (dir.equals(keepRunDir)) {
                     continue;
                 }
-                try {
-                    if (Files.getLastModifiedTime(dir).toMillis() < threshold) {
-                        deleteRecursivelyQuietly(dir);
+                if (!isLockedByAliveProcess(dir)) {
+                    if (deleteRecursivelyQuietly(dir)) {
                         removed++;
                     }
-                } catch (Exception ignored) {
-                    // 目录可能被占用或无权限, 跳过
                 }
             }
         } catch (Exception ignored) {
@@ -234,37 +243,57 @@ public final class ExecutableMainLauncher {
         return removed;
     }
 
-    /**
-     * 删除当前工作目录中不再属于本次依赖集合的旧 jar（例如升级后遗留的旧版本依赖）。忽略异常。
-     *
-     * @return 实际删除的文件数
-     */
-    static int pruneStaleLibraryJars(Path workDir, Set<String> keepFileNames) {
-        if (workDir == null || !Files.isDirectory(workDir) || keepFileNames == null) {
-            return 0;
-        }
-        int removed = 0;
-        try (Stream<Path> files = Files.list(workDir)) {
-            List<Path> candidates = files
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith(".jar"))
-                    .filter(p -> !keepFileNames.contains(p.getFileName().toString()))
-                    .toList();
-            for (Path file : candidates) {
-                try {
-                    Files.deleteIfExists(file);
-                    removed++;
-                } catch (Exception ignored) {
-                    // 文件可能被占用, 跳过
+    /** 探测 run 目录是否被存活进程持锁；能拿到锁表示无人持有（已死）。 */
+    static boolean isLockedByAliveProcess(Path runDir) {
+        Path lockFile = runDir.resolve(LOCK_FILE_NAME);
+        try {
+            if (!Files.exists(lockFile)) {
+                return false;
+            }
+            try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.WRITE)) {
+                try (FileLock probe = channel.tryLock()) {
+                    return probe == null; // 拿不到锁 => 仍被存活进程持有
                 }
             }
-        } catch (Exception ignored) {
-            // 目录不可读, 跳过清理
+        } catch (Exception e) {
+            // 无法加锁/打开 => 保守认为存活, 不删除
+            return true;
         }
-        return removed;
     }
 
-    private static void deleteRecursivelyQuietly(Path dir) {
+    private static void cleanupRunDir() {
+        releaseLock();
+        Path dir = currentRunDir;
+        if (dir != null) {
+            deleteRecursivelyQuietly(dir);
+        }
+    }
+
+    /** 释放当前进程持有的锁（不删除目录）；测试与关停路径复用。 */
+    static void releaseCurrentLock() {
+        releaseLock();
+    }
+
+    private static void releaseLock() {
+        try {
+            if (heldLock != null) {
+                heldLock.release();
+            }
+        } catch (Exception ignored) {
+            // 忽略
+        }
+        try {
+            if (heldChannel != null) {
+                heldChannel.close();
+            }
+        } catch (Exception ignored) {
+            // 忽略
+        }
+        heldLock = null;
+        heldChannel = null;
+    }
+
+    private static boolean deleteRecursivelyQuietly(Path dir) {
         try (Stream<Path> paths = Files.walk(dir)) {
             paths.sorted((a, b) -> b.getNameCount() - a.getNameCount())
                     .forEach(p -> {
@@ -274,8 +303,9 @@ public final class ExecutableMainLauncher {
                             // 忽略无法删除的项
                         }
                     });
-        } catch (Exception ignored) {
-            // 忽略遍历失败
+            return !Files.exists(dir);
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -291,23 +321,9 @@ public final class ExecutableMainLauncher {
         }
     }
 
-    private static boolean isHexKey(String name) {
-        if (name.length() != 16) {
-            return false;
-        }
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-            if (!hex) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** 形如 {@code -cp <value>} / {@code -classpath <value>} / {@code -jar <value>}：需连同其取值一起剔除。 */
+    /** 形如 {@code -cp <value>} / {@code -classpath <value>} / {@code -jar <value>} / {@code -d <value>}：连同取值剔除。 */
     private static boolean isValueTakingClasspathArg(String arg) {
-        return "-cp".equals(arg) || "-classpath".equals(arg) || "-jar".equals(arg);
+        return "-cp".equals(arg) || "-classpath".equals(arg) || "-jar".equals(arg) || "-d".equals(arg);
     }
 
     /** 形如 {@code -cp=value} / {@code -classpath=value}：单 token 形式, 直接剔除。 */
@@ -316,8 +332,7 @@ public final class ExecutableMainLauncher {
     }
 
     /**
-     * 判断是否为 developmentMode 相关的 {@code -D} 系统属性 token, 独立子进程需剔除以保证 oneself。
-     * 覆盖 {@code plugin.developmentMode} / {@code spring-boot3-brick-bootkit.developmentMode} / {@code developmentMode}。
+     * 是否为 developmentMode 相关 {@code -D} 系统属性 token, 独立子进程需剔除以保证 oneself。
      */
     static boolean isDevelopmentModeProp(String arg) {
         if (arg == null || !arg.startsWith("-D")) {
@@ -329,5 +344,9 @@ public final class ExecutableMainLauncher {
         return "plugin.developmentMode".equals(key)
                 || "spring-boot3-brick-bootkit.developmentMode".equals(key)
                 || "developmentMode".equals(key);
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 }
