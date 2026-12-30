@@ -430,7 +430,7 @@ public class ScaffoldGenerator {
     // ---------------------------------------------------------------- 生成
 
     /** 默认框架版本，与 templates/TEMPLATE-KIT-VERSION 保持一致；scaffold.sh 会通过 -Dbrick.kit.version 注入。 */
-    private static final String DEFAULT_KIT_VERSION = "4.0.13-SNAPSHOT";
+    private static final String DEFAULT_KIT_VERSION = "4.0.15";
 
     private static String kitVersion() {
         String fromProperty = System.getProperty("brick.kit.version");

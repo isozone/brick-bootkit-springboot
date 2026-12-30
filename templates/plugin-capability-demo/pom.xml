@@ -19,7 +19,7 @@
 
     <properties>
         <java.version>17</java.version>
-        <brick-bootkit.version>4.0.13-SNAPSHOT</brick-bootkit.version>
+        <brick-bootkit.version>4.0.15</brick-bootkit.version>
     </properties>
 
     <dependencies>

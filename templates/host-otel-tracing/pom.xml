@@ -20,7 +20,7 @@
     <properties>
         <java.version>17</java.version>
         <!-- AI 模块自 4.0.14 起发布；此前先本地 mvn install 框架 -->
-        <brick-bootkit.version>4.0.13-SNAPSHOT</brick-bootkit.version>
+        <brick-bootkit.version>4.0.15</brick-bootkit.version>
     </properties>
 
     <dependencies>

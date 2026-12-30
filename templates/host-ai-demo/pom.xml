@@ -23,7 +23,7 @@
           AI 模块自 4.0.14 起发布；在此之前请先在本地 mvn install 框架（4.0.13-SNAPSHOT），
           或将本值改为已发布的、含 ai 模块的版本号。
         -->
-        <brick-bootkit.version>4.0.13-SNAPSHOT</brick-bootkit.version>
+        <brick-bootkit.version>4.0.15</brick-bootkit.version>
     </properties>
 
     <dependencies>
