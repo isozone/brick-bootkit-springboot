@@ -1,0 +1,163 @@
+/**
+ * Copyright 2019-Present starBlues and the brick-bootkit contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.zqzqq.bootkits.core.logging;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.Appender;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Iterator;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * 针对真实已初始化的 logback 上下文验证 attach/detach 行为（与运行期一致），
+ * 使用一次性 logger 名并在 finally 中卸载，避免污染其它测试。
+ */
+class PluginLogFileRouterTest {
+
+    @TempDir
+    Path tempDir;
+
+    private static long countAppenders(Logger logger, String name) {
+        long c = 0;
+        Iterator<Appender<ILoggingEvent>> it = logger.iteratorForAppenders();
+        while (it.hasNext()) {
+            if (name.equals(it.next().getName())) {
+                c++;
+            }
+        }
+        return c;
+    }
+
+    @Test
+    void attachesPluginFileAndStaysAdditiveToRoot() throws Exception {
+        Object factory = LoggerFactory.getILoggerFactory();
+        assumeTrue(factory instanceof LoggerContext, "运行期非 logback 上下文, 跳过");
+        LoggerContext context = (LoggerContext) factory;
+
+        String pluginId = "t-" + UUID.randomUUID();
+        String pkg = "com.zqzqq.bootkits.test." + pluginId.replace('-', '_');
+        File pluginFile = tempDir.resolve(pluginId + ".log").toFile();
+        String appenderName = "brick-plugin-file-" + pluginId;
+
+        try {
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+
+            Logger pluginLogger = context.getLogger(pkg + ".Service");
+            pluginLogger.setLevel(Level.INFO);
+            pluginLogger.info("hello-plugin");
+
+            assertTrue(pluginFile.exists(), "插件独立日志文件应被创建");
+            String content = Files.readString(pluginFile.toPath());
+            assertTrue(content.contains("hello-plugin"), "插件文件应包含该条日志");
+        } finally {
+            PluginLogFileRouter.detach(context, pluginId, pkg);
+            PluginLogFileRouter.detach(context, pluginId, pkg + ".Service");
+            context.getLogger(pkg).detachAndStopAllAppenders();
+        }
+    }
+
+    @Test
+    void attachIsIdempotentOnReload() throws Exception {
+        Object factory = LoggerFactory.getILoggerFactory();
+        assumeTrue(factory instanceof LoggerContext, "运行期非 logback 上下文, 跳过");
+        LoggerContext context = (LoggerContext) factory;
+
+        String pluginId = "i-" + UUID.randomUUID();
+        String pkg = "com.zqzqq.bootkits.test." + pluginId.replace('-', '_');
+        File pluginFile = tempDir.resolve(pluginId + ".log").toFile();
+        String appenderName = "brick-plugin-file-" + pluginId;
+
+        try {
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+
+            Logger logger = context.getLogger(pkg);
+            logger.setLevel(Level.INFO);
+            assertEquals(1, countAppenders(logger, appenderName), "重复 attach 不应叠加同名 appender");
+
+            logger.info("once");
+            long matches = Files.readAllLines(pluginFile.toPath()).stream()
+                    .filter(l -> l.contains("once")).count();
+            assertEquals(1, matches, "单次日志不应因重复挂载而翻倍");
+        } finally {
+            PluginLogFileRouter.detach(context, pluginId, pkg);
+            context.getLogger(pkg).detachAndStopAllAppenders();
+        }
+    }
+
+    @Test
+    void detachStopsWritingToPluginFile() throws Exception {
+        Object factory = LoggerFactory.getILoggerFactory();
+        assumeTrue(factory instanceof LoggerContext, "运行期非 logback 上下文, 跳过");
+        LoggerContext context = (LoggerContext) factory;
+
+        String pluginId = "d-" + UUID.randomUUID();
+        String pkg = "com.zqzqq.bootkits.test." + pluginId.replace('-', '_');
+        File pluginFile = tempDir.resolve(pluginId + ".log").toFile();
+
+        try {
+            assertTrue(PluginLogFileRouter.attach(context, pluginId, pkg, pluginFile));
+            Logger logger = context.getLogger(pkg);
+            logger.setLevel(Level.INFO);
+            logger.info("before-detach");
+
+            assertTrue(PluginLogFileRouter.detach(context, pluginId, pkg));
+            assertEquals(0, countAppenders(logger, "brick-plugin-file-" + pluginId));
+
+            // detach 后写新日志, 文件不应再增长
+            logger.info("after-detach");
+            String content = Files.readString(pluginFile.toPath());
+            assertTrue(content.contains("before-detach"));
+            assertFalse(content.contains("after-detach"), "detach 后不应再写入插件文件");
+        } finally {
+            PluginLogFileRouter.detach(context, pluginId, pkg);
+            context.getLogger(pkg).detachAndStopAllAppenders();
+        }
+    }
+
+    @Test
+    void resolveLogFileSanitizesAndUsesPluginsSubdir() throws Exception {
+        String original = System.getProperty("logging.file.path");
+        System.setProperty("logging.file.path", tempDir.toString());
+        try {
+            File file = PluginLogFileRouter.resolveLogFile("demo/plugin:1.0");
+            assertTrue(file.getName().endsWith(".log"));
+            assertFalse(file.getName().contains("/"), "文件名应清洗分隔符");
+            assertTrue(file.getAbsolutePath().contains("plugins"), "应落在日志目录下的 plugins 子目录");
+        } finally {
+            if (original == null) {
+                System.clearProperty("logging.file.path");
+            } else {
+                System.setProperty("logging.file.path", original);
+            }
+        }
+    }
+}

@@ -1150,7 +1150,7 @@ plugin:
 - `runMode`：运行模式
   - `dev`：开发模式，插件修改后自动重新加载
   - `prod`：生产模式，插件只加载一次
-- `plugin-follow-log`：是否将插件日志输出到主应用日志。注意：为保证 Spring Boot 3.5 的日志自动配置在隔离类加载下正常，`org/slf4j/**`、`ch/qos/logback/**`、`org/aspectj/**` 始终与主应用同源加载；该开关只决定插件日志的输出归属，不再切换日志类的加载来源。
+- `plugin-follow-log`：插件日志归属。`true`=仅跟随主应用日志；`false`（默认）=在跟随主应用日志（控制台/root/日志查看按 `plugin.id` 过滤）的同时，**额外**为该插件写入一份独立滚动文件 `<logDir>/plugins/<pluginId>.log`（`logDir` 取自 `logging.file.path`，否则 `logging.file.name` 所在目录，再否则工作目录 `logs/`）。注意：为保证 Spring Boot 3.5 日志自动配置在隔离类加载下正常，`org/slf4j/**`、`ch/qos/logback/**`、`org/aspectj/**` 始终与主应用同源加载；该开关只切换“是否额外产出插件独立日志文件”，不改变日志类的加载来源。
 - `mainPackage`：主应用启动类的全限定名，用于类加载器隔离
 - `pluginPath`：插件存储路径，支持配置多个路径，数组格式
 - `clusterEnabled`：是否启用跨实例插件生命周期互斥锁，默认 `false`
@@ -1165,8 +1165,10 @@ plugin:
 #### 插件日志隔离说明
 
 - SLF4J 在一个 JVM 内只有一个全局 `LoggerFactory` 绑定；因此 `org/slf4j/**`、`ch/qos/logback/**` 与主应用同源加载，所有插件共享同一套日志实现与上下文。
-- 插件级日志隔离通过 `PluginLogger` 注入的 MDC 键 `plugin.id` 实现，Web 控制台的“插件日志”按该关键字过滤主应用日志文件（`logging.file.name` / `logging.file.path` / `logs/*.log`）。
-- 该模型在 Spring Boot 3.5 的日志自动配置下稳定可用；若强行让每个插件使用独立的日志后端/独立 `logging.file.name`，各插件 `SpringApplication` 会重复初始化共享的 logback 全局上下文并覆盖主应用日志配置。
+- 插件级日志隔离有两种互补手段：
+  - 归属过滤：`PluginLogger` 注入 MDC 键 `plugin.id`，Web 控制台“插件日志”按该关键字过滤主应用日志文件（`logging.file.name` / `logging.file.path` / `logs/*.log`）。
+  - 独立文件：当 `plugin-follow-log=false`（默认）时，框架在该插件启动（`PluginLaunchInvolved.after`）向**共享** logback 上下文追加一个 `additive` 的文件 appender，把该插件包名下的日志额外写入 `logs/plugins/<pluginId>.log`；停止/热重载（`close`）时按同名先卸载再挂载，幂等且不叠加，日志仍会向上冒泡到主应用 root（不影响控制台与“日志查看”）。
+- 该模型在 Spring Boot 3.5 的日志自动配置下稳定可用；若强行让每个插件使用独立的 `LoggerContext`/重设 root，会重复初始化共享的 logback 全局上下文并覆盖主应用日志配置。
 - 如需“真正独立”的日志栈（独立进程、独立配置、互不影响），请使用分布式插件能力（`RemotePlugin` / Worker 独立 JVM），详见 [doc/6.分布式插件(RemotePlugin).md](doc/6.分布式插件(RemotePlugin).md)。
 
 ### 插件配置

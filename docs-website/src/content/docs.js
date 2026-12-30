@@ -499,7 +499,7 @@ public class Application {
             ['plugin.exactVersion', 'false', '是否要求完全版本匹配'],
             ['plugin.pluginSwaggerScan', 'true', '是否扫描插件 Swagger 接口'],
             ['plugin.pluginFollowProfile', 'false', '插件 profile 是否跟随主程序'],
-            ['plugin.pluginFollowLog', 'false', '插件日志是否输出到主应用；SLF4J/Logback/AspectJ 类始终与主应用同源，避免 ServiceLoader 类型冲突'],
+            ['plugin.pluginFollowLog', 'false', 'true=仅跟随主应用日志；false(默认)同时额外为该插件写独立文件 logs/plugins/<pluginId>.log；SLF4J/Logback/AspectJ 类始终与主应用同源'],
             ['plugin.lifecycleExtensionsEnabled', 'true', '是否启用生命周期扩展管理器'],
             ['plugin.autoLoadPlugins', 'true', '启动时是否扫描并加载插件目录（false 进入影子模式 SHADOW，仅装配不读插件目录）'],
             ['plugin.autoStartPlugins', 'true', '加载完成后是否自动启动插件（false 进入观察模式 OBSERVE，只解析校验不启动）']
