@@ -251,6 +251,28 @@ code=$?
 set -e
 if [ "$code" -eq 2 ]; then pass "exit 2 for missing package"; else fail "exit 2 for missing package (got $code)"; fi
 
+# ------------------------------------------------------------------ 版本单一来源守护
+
+KITV_FILE="$ROOT/templates/TEMPLATE-KIT-VERSION"
+if [ -f "$KITV_FILE" ]; then
+  EXPECTED_KIT="$(tr -d '[:space:]' < "$KITV_FILE")"
+  echo "[version] single source = $EXPECTED_KIT"
+  drift=0
+  for pom in "$ROOT"/templates/*/pom.xml; do
+    v="$(grep -oE '<brick-bootkit.version>[^<]+</brick-bootkit.version>' "$pom" | head -n1 | sed -E 's/<[^>]+>//g')"
+    if [ "$v" != "$EXPECTED_KIT" ]; then
+      drift=1
+      echo "    drift: $(basename "$(dirname "$pom")") -> $v"
+    fi
+  done
+  if [ "$drift" -eq 0 ]; then pass "所有 templates/*/pom.xml 版本一致"; else fail "templates 版本漂移"; fi
+  if grep -q "<brick-bootkit.version>$EXPECTED_KIT</brick-bootkit.version>" "$TMP/gen-plugin/pom.xml"; then
+    pass "scaffold 生成 pom 版本与源一致"
+  else
+    fail "scaffold 生成 pom 版本与源一致"
+  fi
+fi
+
 # ------------------------------------------------------------------ migrate
 
 MIGRATE="$ROOT/tools/migrate/migrate.sh"

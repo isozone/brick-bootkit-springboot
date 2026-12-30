@@ -101,6 +101,7 @@ class ExecutableMainJarPackagerTest {
             assertNotNull(jar.getJarEntry("META-INF/PLUGIN.META"));
             assertNotNull(jar.getJarEntry("META-INF/RESOURCES.CONF"));
             assertNotNull(jar.getJarEntry("lib/dep-a.jar"));
+            assertNotNull(jar.getJarEntry("lib/dep-b.jar"));
             assertEquals(null, jar.getJarEntry("classes/com/example/DemoBootstrap.class"));
 
             Manifest manifest = jar.getManifest();
@@ -109,8 +110,8 @@ class ExecutableMainJarPackagerTest {
                     attributes.getValue("Main-Class"));
             assertEquals("com.example.DemoBootstrap", attributes.getValue("Start-Class"));
             assertNotNull(jar.getJarEntry("com/zqzqq/bootkits/plugin/pack/launcher/ExecutableMainLauncher.class"));
-            assertEquals(Set.of("lib/dep-a.jar", "lib/dep-b.jar"),
-                    Set.of(attributes.getValue("Class-Path").split(" ")));
+            // launcher 通过解出的 lib/*.jar 自行组装 classpath，manifest 不再写入 Class-Path。
+            assertEquals(null, attributes.getValue("Class-Path"));
             assertEquals(null, attributes.getValue("Development-Mode"));
             assertEquals(null, attributes.getValue("Main-Package-Type"));
         }

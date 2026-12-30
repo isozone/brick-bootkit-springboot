@@ -30,13 +30,8 @@ import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.project.MavenProject;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
@@ -58,9 +53,6 @@ public class JarNestPackager implements Repackager {
     protected final RepackageMojo repackageMojo;
 
     protected PackageJar packageJar;
-
-    /** executableMain 模式下记录的 lib 条目，用于生成 Class-Path。 */
-    private final List<String> libEntries = new ArrayList<>();
 
     private JarFile sourceJarFile;
 
@@ -92,55 +84,13 @@ public class JarNestPackager implements Repackager {
     protected void writeManifest() throws Exception {
         Manifest manifest = getManifest();
         packageJar.putDirEntry(META_INF_NAME + SEPARATOR);
-        if (mainConfig.isExecutableMain()) {
-            writeExecutableManifest(manifest);
-        } else {
-            packageJar.write(PROD_MANIFEST_PATH, manifest::write);
-        }
-    }
-
-    /**
-     * executableMain 直接输出 manifest 文本，避免 Manifest.write 对已折行的 Class-Path 二次折行。
-     */
-    private void writeExecutableManifest(Manifest manifest) throws Exception {
-        StringBuilder content = new StringBuilder();
-        Attributes attributes = manifest.getMainAttributes();
-        for (Map.Entry<Object, Object> entry : attributes.entrySet()) {
-            String name = entry.getKey().toString();
-            if (CLASS_PATH.equalsIgnoreCase(name)) {
-                continue;
-            }
-            appendManifestAttribute(content, name, entry.getValue().toString());
-        }
-        appendManifestAttribute(content, CLASS_PATH, String.join(" ", libEntries));
-        content.append("\r\n");
-        packageJar.putInputStreamEntry(PROD_MANIFEST_PATH,
-                new ByteArrayInputStream(content.toString().getBytes(StandardCharsets.UTF_8)));
-    }
-
-    private void appendManifestAttribute(StringBuilder content, String name, String value) {
-        String prefix = name + ": ";
-        int lineLimit = 70;
-        int offset = 0;
-        while (offset < value.length()) {
-            int available = lineLimit - prefix.length();
-            if (available <= 0) {
-                content.append(prefix).append("\r\n");
-                prefix = " ";
-                available = lineLimit - 1;
-            }
-            int end = Math.min(value.length(), offset + available);
-            content.append(prefix).append(value, offset, end).append("\r\n");
-            offset = end;
-            prefix = " ";
-        }
-        if (value.isEmpty()) {
-            content.append(prefix).append("\r\n");
-        }
+        // 不再写入 Class-Path：executableMain 的依赖由 launcher 以 lib/* 通配符自行组装，
+        // 主程序包则沿用 ProdLauncher 的嵌套 jar 加载，二者都不依赖 manifest Class-Path。
+        packageJar.write(PROD_MANIFEST_PATH, manifest::write);
     }
 
     protected Manifest getManifest() throws Exception{
-        Manifest manifest = null;
+        Manifest manifest;
         if(sourceJarFile != null){
             manifest = sourceJarFile.getManifest();
         } else {
@@ -152,7 +102,7 @@ public class JarNestPackager implements Repackager {
         attributes.putValue(START_CLASS, mainConfig.getMainClass());
 
         if (mainConfig.isExecutableMain()) {
-            // 可执行 fat jar：由轻量 launcher 解出内嵌依赖并调用 Start-Class（插件主类）。
+            // 可执行 fat jar：由 ExecutableMainLauncher 解出内嵌依赖并以 java -cp 子进程调用 Start-Class。
             attributes.putValue(MAIN_CLASS, com.zqzqq.bootkits.plugin.pack.launcher.ExecutableMainLauncher.class.getName());
         } else {
             attributes.putValue(MAIN_CLASS, MAIN_CLASS_VALUE);
@@ -170,7 +120,7 @@ public class JarNestPackager implements Repackager {
     protected void writeClasses() throws Exception {
         String buildDir = repackageMojo.getProject().getBuild().getOutputDirectory();
         if (mainConfig.isExecutableMain()) {
-            // 可执行 fat jar：类置于 jar 根，标准 java -jar 才能定位 Main-Class 与依赖。
+            // 可执行 fat jar：类置于 jar 根，标准 java -jar 才能定位 Main-Class。
             packageJar.copyDirToPackage(new File(buildDir), "");
             writeExecutableLauncher();
         } else {
@@ -220,10 +170,7 @@ public class JarNestPackager implements Repackager {
                 packageJar.copyZipToPackage(artifact.getFile());
                 loaderExtracted = true;
             } else {
-                String entry = packageJar.writeDependency(artifact.getFile(), libDirEntryName);
-                if (executableMain) {
-                    libEntries.add(entry);
-                }
+                packageJar.writeDependency(artifact.getFile(), libDirEntryName);
             }
         }
         // 诊断: loader 未被识别/提取时, 启动会报找不到 SpringMainProdBootstrap
@@ -251,4 +198,3 @@ public class JarNestPackager implements Repackager {
     }
 
 }
-

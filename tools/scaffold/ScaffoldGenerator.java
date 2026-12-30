@@ -429,6 +429,17 @@ public class ScaffoldGenerator {
 
     // ---------------------------------------------------------------- 生成
 
+    /** 默认框架版本，与 templates/TEMPLATE-KIT-VERSION 保持一致；scaffold.sh 会通过 -Dbrick.kit.version 注入。 */
+    private static final String DEFAULT_KIT_VERSION = "4.0.13-SNAPSHOT";
+
+    private static String kitVersion() {
+        String fromProperty = System.getProperty("brick.kit.version");
+        if (fromProperty != null && !fromProperty.trim().isEmpty()) {
+            return fromProperty.trim();
+        }
+        return DEFAULT_KIT_VERSION;
+    }
+
     private static void generate(Path projectRoot, String packageName, Path outDir,
                                  JsonNode candidate, List<SourceClass> classes, PomInfo parentPom)
             throws IOException {
@@ -531,7 +542,7 @@ public class ScaffoldGenerator {
         sb.append("\n");
         sb.append("    <properties>\n");
         sb.append("        <java.version>").append(javaVersion).append("</java.version>\n");
-        sb.append("        <brick-bootkit.version>4.0.13-SNAPSHOT</brick-bootkit.version>\n");
+        sb.append("        <brick-bootkit.version>").append(kitVersion()).append("</brick-bootkit.version>\n");
         sb.append("    </properties>\n");
         sb.append("\n");
         sb.append("    <dependencies>\n");

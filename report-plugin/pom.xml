@@ -20,7 +20,7 @@
 
     <properties>
         <java.version>17</java.version>
-        <brick-bootkit.version>4.0.13</brick-bootkit.version>
+        <brick-bootkit.version>4.0.13-SNAPSHOT</brick-bootkit.version>
     </properties>
 
     <dependencies>
@@ -78,5 +78,53 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- 单插件独立生产运行：产出以插件自身为入口的可执行 fat jar，java -jar 起真实内嵌容器 -->
+        <profile>
+            <id>standalone-prod</id>
+            <dependencies>
+                <dependency>
+                    <groupId>com.zqzqq</groupId>
+                    <artifactId>spring-boot3-brick-bootkit</artifactId>
+                    <version>${brick-bootkit.version}</version>
+                    <scope>compile</scope>
+                </dependency>
+                <dependency>
+                    <groupId>com.zqzqq</groupId>
+                    <artifactId>spring-boot3-brick-bootkit-loader</artifactId>
+                    <version>${brick-bootkit.version}</version>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.zqzqq</groupId>
+                        <artifactId>spring-boot3-brick-bootkit-maven-packager</artifactId>
+                        <version>${brick-bootkit.version}</version>
+                        <executions>
+                            <execution>
+                                <id>standalone-executable</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>repackage</goal>
+                                </goals>
+                                <configuration>
+                                    <mode>main</mode>
+                                    <mainConfig>
+                                        <mainClass>com.demo.report.plugin.ReportPluginBootstrap</mainClass>
+                                        <packageType>jar</packageType>
+                                        <developmentMode>isolation</developmentMode>
+                                        <executableMain>true</executableMain>
+                                        <fileName>${project.artifactId}-${project.version}-standalone</fileName>
+                                    </mainConfig>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>

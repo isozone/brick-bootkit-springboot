@@ -1119,7 +1119,7 @@ plugin:
   enable: true
   # 运行模式：dev（开发模式）/ prod（生产模式）
   runMode: dev
-  # 是否跟随主应用日志输出
+  # 是否将插件日志输出到主应用日志（日志类始终与主应用同源）
   plugin-follow-log: true
   # 主应用启动类全限定名
   mainPackage: com.your.package.YourApplication
@@ -1150,7 +1150,7 @@ plugin:
 - `runMode`：运行模式
   - `dev`：开发模式，插件修改后自动重新加载
   - `prod`：生产模式，插件只加载一次
-- `plugin-follow-log`：是否将插件日志输出到主应用日志
+- `plugin-follow-log`：是否将插件日志输出到主应用日志。注意：为保证 Spring Boot 3.5 的日志自动配置在隔离类加载下正常，`org/slf4j/**`、`ch/qos/logback/**`、`org/aspectj/**` 始终与主应用同源加载；该开关只决定插件日志的输出归属，不再切换日志类的加载来源。
 - `mainPackage`：主应用启动类的全限定名，用于类加载器隔离
 - `pluginPath`：插件存储路径，支持配置多个路径，数组格式
 - `clusterEnabled`：是否启用跨实例插件生命周期互斥锁，默认 `false`
@@ -1225,6 +1225,7 @@ public class DemoPluginBootstrap extends SpringPluginBootstrap {
 - 环境变量：`PLUGIN_DEVELOPMENT_MODE=isolation|coexist`
 - `prod` 包启动（`ProdLauncher`）优先读取 `MANIFEST.MF` 中的 `Main-Development-Mode`。
 - 当 `Main-Development-Mode` 未配置时，会回退到上述 JVM 参数和环境变量链路。
+- **单插件独立生产运行**（`executableMain`）：`mvn -P standalone-prod clean package` 产出以 `ExecutableMainLauncher` 为 `Main-Class` 的可执行 fat jar，`java -jar` 时由 launcher 解出内嵌依赖并以标准 `java -cp` 子进程调用插件 `main`，走 **oneself** 模式并自动拉起真实内嵌容器；此路径不使用 `ProdLauncher`，也不读取 `Main-Development-Mode`。可用 `-Dplugin.standalone.web=NONE|SERVLET|REACTIVE` 覆盖 Web 类型。
 
 #### 3. 无 `PLUGIN.META` 的本地开发支持
 
